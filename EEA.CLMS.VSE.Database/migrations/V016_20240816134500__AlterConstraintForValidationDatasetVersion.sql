@@ -1,0 +1,2 @@
+ALTER TABLE validation_dataset_version
+ALTER COLUMN plausibility_validation_file_id DROP NOT NULL;

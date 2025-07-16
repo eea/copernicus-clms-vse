@@ -1,0 +1,79 @@
+﻿@typeparam TModel
+@using Microsoft.AspNetCore.Components.Forms
+
+<EditForm Model="Model" OnValidSubmit="HandleValidSubmit">
+    <DataAnnotationsValidator />
+
+    @FormContent
+    
+    @* Pad the button div right to align the buttons to the form inputs *@
+    <div class="d-flex justify-content-end mt-3  mb-1">
+        @* The Submit button will use the disabled class when disabled *@
+        @* Note that if >1 forms were needed on the same page, we would need to create unique button IDs for each form. We could use the existing ToElementId() for this. *@
+        <button id="submitButton" type="submit" disabled="@(!EnableSubmitButton)" class="btn btn-success me-2 @(EnableSubmitButton ? "" : "disabled")">@SubmitButtonText</button>
+
+        @* Only add a reset button if a callback has been provided *@
+        @if (OnReset.HasDelegate)
+        {
+            <button id="resetButton" type="button" class="btn btn-secondary me-2" @onclick="OnReset">Reset</button>
+        }
+
+        @* Only add a cancel button if a callback has been provided *@
+        @if (OnCancel.HasDelegate)
+        {
+            <button id="cancelButton" type="button" class="btn btn-danger me-2" @onclick="OnCancel">Cancel</button>
+        }
+    </div>
+
+</EditForm>
+
+@code {
+    [Parameter]
+    public TModel Model { get; set; }
+
+    [Parameter]
+    public EventCallback<TModel> OnValidSubmit { get; set; }
+
+    [Parameter]
+    public EventCallback OnReset { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    [Parameter]
+    public RenderFragment FormContent { get; set; }
+
+    [Parameter]
+    public string SubmitButtonText { get; set; } = "Submit";
+
+    /// <summary>
+    /// If false, disable the submit button so that it cannot be used
+    /// </summary>
+    [Parameter]
+    public bool EnableSubmitButton { get; set; } = true;
+
+    private async Task HandleValidSubmit()
+    {
+        if (OnValidSubmit.HasDelegate)
+        {
+            await OnValidSubmit.InvokeAsync(Model);
+        }
+    }
+
+    private async Task HandleReset()
+    {
+        if (OnReset.HasDelegate)
+        {
+            await OnReset.InvokeAsync(null);
+        }
+    }
+
+    private async Task HandleCancel()
+    {
+        if (OnCancel.HasDelegate)
+        {
+            await OnCancel.InvokeAsync(null);
+        }
+    }
+
+}

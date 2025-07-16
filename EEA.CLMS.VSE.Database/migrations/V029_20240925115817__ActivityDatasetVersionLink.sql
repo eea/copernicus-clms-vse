@@ -1,0 +1,3 @@
+ALTER TABLE activity ADD COLUMN validation_dataset_version_id INT
+CONSTRAINT activity_validation_dataset_version_id_fkey REFERENCES validation_dataset_version (validation_dataset_version_id)
+ON UPDATE CASCADE ON DELETE CASCADE;

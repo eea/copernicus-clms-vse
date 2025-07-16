@@ -1,0 +1,205 @@
+﻿@page "/newboundarydataset"
+@using EEA.CLMS.VSE.Core.Models
+@using EEA.CLMS.VSE.Core.Services
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using EEA.CLMS.VSE.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+@using EEA.CLMS.VSE.Core
+
+@rendermode InteractiveServer
+
+@inject NavigationManager NavigationManager
+@inject IBoundaryDatasetService BoundaryDatasetService
+
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Create New Boundary Dataset</PageTitle>
+
+<AuthorizeView>
+    <Breadcrumb Segments="_breadcrumbSegments"/>
+
+    <div class="container mt-5 mx-0">
+        <GenericForm TModel="BoundaryDatasetInputModel" Model="NewBoundaryDatasetInput"
+                     OnValidSubmit="@CreateNewBoundaryDataset" OnReset="@ResetNewBoundaryDatasetForm"
+                     OnCancel="@CancelNewBoundaryDataset" SubmitButtonText="Create new boundary dataset"
+                     EnableSubmitButton="@_enableSubmitButton">
+            <FormContent>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="boundaryDatasetName" class="form-label">Boundary Dataset Name<span class="text-danger">*</span></label>
+                    </div>
+                    <div class="col-md-9">
+                        <InputText id="boundaryDatasetName" 
+                                   @bind-Value="NewBoundaryDatasetInput.Name"
+                                   class="form-control" 
+                                   autocomplete="off" 
+                                   placeholder="Boundary Dataset Name"
+                                   @oninput="OnInputChange" />
+                        <small class="form-text text-muted">For example, EEA38</small>
+                        <ValidationMessage For="() => NewBoundaryDatasetInput.Name" class="text-danger"/>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="boundaryDatasetFile" class="form-label">Boundary Dataset File<span class="text-danger">*</span></label>
+                    </div>
+                    <div class="col-md-9">
+                        <FileUpload AllowedFileTypes="allowedFileTypes" 
+                                    FileType="FileType.Boundary"
+                                    MaxFileSizeInMb="maxFileSizeInMb" 
+                                    OnFileSelected="HandleFileSelected"/>
+                    </div>
+                </div>
+
+            </FormContent>
+        </GenericForm>
+
+        @* A modal to display a confirmation message after boundary creation that redirects to the Boundary Dataset page
+        on close *@
+        <GenericModal ModalElementId="@boundaryDatasetConfirmationModalId" @ref="boundaryDatasetConfirmationModalRef"
+                      OnClose="@HandleModalClose" Title="Confirmation">
+            <BodyContent>
+                New boundary dataset created successfully
+            </BodyContent>
+        </GenericModal>
+
+        <GenericModal ModalElementId="@errorModalId" @ref="errorModalRef" Title="Error">
+            <BodyContent>
+                @_errorMessage
+            </BodyContent>
+        </GenericModal>
+
+    </div>
+</AuthorizeView>
+
+@code {
+
+    [SupplyParameterFromForm]
+    private BoundaryDatasetInputModel NewBoundaryDatasetInput { get; set; } = new();
+
+    // Timer to handle debouncing
+    private Timer _debounceTimer;
+
+    // Debounce delay in milliseconds
+    private readonly int _debounceMilliseconds = 300;
+
+    private readonly List<BreadcrumbSegment> _breadcrumbSegments = new()
+    {
+        new BreadcrumbSegment { Name = "Boundary Datasets", Uri = "/boundarydatasets", IsCurrentPage = false },
+        new BreadcrumbSegment { Name = "New", Uri = "/newboundarydataset", IsCurrentPage = true }
+    };
+
+    // Error message to display on the error modal
+    private string? _errorMessage;
+
+    private readonly string boundaryDatasetConfirmationModalId = "confirmationModal";
+    private readonly string errorModalId = "errorModal";
+
+    private GenericModal? boundaryDatasetConfirmationModalRef;
+    private GenericModal? errorModalRef;
+
+    /// Disable the submit button when the user is required to test the S3 connection
+    private bool _enableSubmitButton;
+
+    private readonly string[] allowedFileTypes = { "gpkg" };
+    private readonly int maxFileSizeInMb = 200;
+
+    private string? _fileValidationMessage;
+    private int _selectedFileId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+    }
+
+    private void HandleFileSelected(UploadedFile uploadedFile)
+    {
+        // Ignore file with an ID of 0 as this just represents the default, empty file uploader
+        if (uploadedFile.FileId != 0)
+        {
+            _selectedFileId = uploadedFile.FileId;
+            UpdateSubmitButtonState();
+        }
+    }
+
+    private void OnInputChange(ChangeEventArgs e)
+    {
+        if (_debounceTimer != null)
+        {
+            _debounceTimer.Dispose();
+        }
+
+        _debounceTimer = new Timer(DebounceTimerCallback, e.Value.ToString(), _debounceMilliseconds, Timeout.Infinite);
+    }
+
+    private void DebounceTimerCallback(object state)
+    {
+        InvokeAsync(() =>
+        {
+            NewBoundaryDatasetInput.Name = state.ToString();
+            UpdateSubmitButtonState();
+            StateHasChanged();
+        });
+    }
+
+    private void UpdateSubmitButtonState()
+    {
+        _enableSubmitButton = !string.IsNullOrWhiteSpace(NewBoundaryDatasetInput.Name) && _selectedFileId != 0;
+    }
+
+    private async Task CreateNewBoundaryDataset(BoundaryDatasetInputModel inputModel)
+    {
+        try
+        {
+            // Create Boundary object from validated input model
+            var boundaryDataset = new BoundaryDatasetInputModel
+            {
+                Name = inputModel.Name,
+                VseFileId = _selectedFileId
+            };
+
+            await BoundaryDatasetService.CreateNewBoundaryDataset(boundaryDataset);
+
+            await boundaryDatasetConfirmationModalRef.ShowModalAsync();
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Redirect to the main Boundary Dataset page
+    /// </summary>
+    private void CancelNewBoundaryDataset()
+    {
+        NavigationManager.NavigateTo("/boundarydatasets");
+    }
+
+    /// <summary>
+    /// To be used to reset the form.
+    /// </summary>
+    private void ResetNewBoundaryDatasetForm()
+    {
+        NewBoundaryDatasetInput = new BoundaryDatasetInputModel();
+        UpdateSubmitButtonState();
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Redirect back to the main boundary dataset page when the confirmation modal is closed
+    /// </summary>
+    private void HandleModalClose()
+    {
+        NavigationManager.NavigateTo("/boundarydatasets");
+    }
+
+}

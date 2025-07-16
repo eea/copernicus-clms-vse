@@ -1,0 +1,360 @@
+[
+  {
+    "ProductLayerType": "CategoricalRaster",
+    "ProductLayerSteps": [
+      {
+        "Order": 1,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Automatic",
+        "DisplayName": "Boundary Check",
+        "Description": "Ensures that any points in the validation datasets do not fall outside of the boundary.",
+        "AutomaticTaskName": "validation.boundary_check",
+        "AutomaticTaskArguments": {},
+        "PreventDisable":  true
+      },
+      {
+        "Order": 2,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Automatic",
+        "DisplayName": "Checksum Verification",
+        "Description": "Ensures that the supplied product dataset matches the QC tool output (only applicable to zipped product datasets.",
+        "AutomaticTaskName": "validation.checksum_verification",
+        "AutomaticTaskArguments": {},
+        "PreventDisable": true
+      },
+      {
+        "Order": 3,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Automatic",
+        "DisplayName": "Raster Layer Extraction",
+        "Description": "Prepares the validation dataset from the supplied product dataset.",
+        "AutomaticTaskName": "validation.raster_layer_extraction",
+        "AutomaticTaskArguments": {},
+        "PreventDisable": true
+      },
+      {
+        "Order": 4,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Count Confusion Matrix (Whole Extent)",
+        "Description": "Generates the count confusion matrix for the whole validation dataset.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "EEA38",
+          "confusion_matrix_type": "count"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 5,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Count Confusion Matrix (BGR)",
+        "Description": "Generates a set of count confusion matrices for each BGR.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "BGR",
+          "confusion_matrix_type": "count"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 6,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Count Confusion Matrix (VA)",
+        "Description": "Generates a set of count confusion matrices for each VA.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "VA",
+          "confusion_matrix_type": "count"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 7,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Weighted Confusion Matrix (Whole Extent)",
+        "Description": "Generates the weighted confusion matrix for the whole validation dataset.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "EEA38",
+          "confusion_matrix_type": "weighted"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 8,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Weighted Confusion Matrix (BGR)",
+        "Description": "Generates a set of weighted confusion matrices for each BGR.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "BGR",
+          "confusion_matrix_type": "weighted"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 9,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Weighted Confusion Matrix (VA)",
+        "Description": "Generates a set of weighted confusion matrices for each VA.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "VA",
+          "confusion_matrix_type": "weighted"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 10,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Accuracy Table (Whole Extent)",
+        "Description": "Generates the accuracy table for the whole validation dataset.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "EEA38",
+          "confusion_matrix_type": "accuracy"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 11,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Accuracy Table (BGR)",
+        "Description": "Generates the accuracy table for each BGR.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "BGR",
+          "confusion_matrix_type": "accuracy"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 12,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Accuracy Table (VA)",
+        "Description": "Generates the accuracy table for each VA.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "VA",
+          "confusion_matrix_type": "accuracy"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 13,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Manual",
+        "DisplayName": "Product Layer publishing status",
+        "Description": "Whether or not the product layer has been published.",
+        "PreventDisable": false
+      },
+      {
+        "Order": 14,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Manual",
+        "DisplayName": "Accessibility Checks",
+        "Description": "A process, as defined by COBA, on the accessibility of the product layer.",
+        "PreventDisable": false
+      },
+      {
+        "Order": 15,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Manual",
+        "DisplayName": "Documentation review",
+        "Description": "Indicates whether the documentation has been reviewed.",
+        "PreventDisable": false
+      },
+      {
+        "Order": 16,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Manual",
+        "DisplayName": "Temporal accuracy checks",
+        "Description": "Validation of temporal data semantic accuracy.",
+        "PreventDisable": false
+      },
+      {
+        "Order": 17,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Manual",
+        "DisplayName": "Temporal completeness checks",
+        "Description": "Whether or not temporal data is complete with no gaps.",
+        "PreventDisable": false
+      },
+      {
+        "Order": 18,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Manual",
+        "DisplayName": "Temporal accuracy logical consistency checks",
+        "Description": "Whether the temporal data is logically consistent, such as whether the second grass mowing event takes place after the first.",
+        "PreventDisable": false
+      }
+    ]
+  },
+  {
+    "ProductLayerType": "ContinuousRaster",
+    "ProductLayerSteps": [
+      {
+        "Order": 1,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Automatic",
+        "DisplayName": "Boundary Check",
+        "Description": "Ensures that any points in the validation datasets do not fall outside of the boundary.",
+        "AutomaticTaskName": "validation.boundary_check",
+        "AutomaticTaskArguments": {},
+        "PreventDisable": true
+      },
+      {
+        "Order": 2,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Automatic",
+        "DisplayName": "Checksum Verification",
+        "Description": "Ensures that the supplied product dataset matches the QC tool output (only applicable to zipped product datasets).",
+        "AutomaticTaskName": "validation.checksum_verification",
+        "AutomaticTaskArguments": {},
+        "PreventDisable": true
+      },
+      {
+        "Order": 3,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Automatic",
+        "DisplayName": "Raster Layer Extraction",
+        "Description": "Prepares the validation dataset from the supplied product dataset.",
+        "AutomaticTaskName": "validation.raster_layer_extraction",
+        "AutomaticTaskArguments": {},
+        "PreventDisable": true
+      },
+      {
+        "Order": 4,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Scatter plot (Whole Extent)",
+        "Description": "Generates a scatter plot for the whole validation dataset.",
+        "AutomaticTaskName": "validation.scatter_plot",
+        "AutomaticTaskArguments": {
+          "scenario": "EEA38"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 5,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Scatter plot (BGR)",
+        "Description": "Generates a scatter plot for each BGR.",
+        "AutomaticTaskName": "validation.scatter_plot",
+        "AutomaticTaskArguments": {
+          "scenario": "BGR"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 6,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Scatter plot (VA)",
+        "Description": "Generates a scatter plot for each VA.",
+        "AutomaticTaskName": "validation.scatter_plot",
+        "AutomaticTaskArguments": {
+          "scenario": "VA"
+        },
+        "PreventDisable": false
+      },
+            {
+        "Order": 7,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Accuracy Table (Whole Extent)",
+        "Description": "Generates the accuracy table for the whole validation dataset.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "EEA38",
+          "confusion_matrix_type": "accuracy"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 8,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Accuracy Table (BGR)",
+        "Description": "Generates the accuracy table for each BGR.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "BGR",
+          "confusion_matrix_type": "accuracy"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 9,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Accuracy Table (VA)",
+        "Description": "Generates the accuracy table for each VA.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "VA",
+          "confusion_matrix_type": "accuracy"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 10,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Manual",
+        "DisplayName": "Product Layer publishing status",
+        "Description": "Whether or not the product layer has been published.",
+        "PreventDisable": false
+      },
+      {
+        "Order": 11,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Manual",
+        "DisplayName": "Accessibility Checks",
+        "Description": "A process, as defined by COBA, on the accessibility of the product layer.",
+        "PreventDisable": false
+      },
+      {
+        "Order": 12,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Manual",
+        "DisplayName": "Documentation review",
+        "Description": "Indicates whether the documentation has been reviewed.",
+        "PreventDisable": false
+      },
+      {
+        "Order": 13,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Manual",
+        "DisplayName": "Temporal accuracy checks",
+        "Description": "Validation of temporal data semantic accuracy.",
+        "PreventDisable": false
+      },
+      {
+        "Order": 14,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Manual",
+        "DisplayName": "Temporal completeness checks",
+        "Description": "Whether or not temporal data is complete with no gaps.",
+        "PreventDisable": false
+      },
+      {
+        "Order": 15,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Manual",
+        "DisplayName": "Temporal accuracy logical consistency checks",
+        "Description": "Whether the temporal data is logically consistent, such as whether the second grass mowing event takes place after the first.",
+        "PreventDisable": false
+      }
+    ]
+  }
+]

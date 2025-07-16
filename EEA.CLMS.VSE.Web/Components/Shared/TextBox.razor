@@ -1,0 +1,15 @@
+﻿<div class="row">
+    <div class="col-12">
+        <div class="bg-light p-3 border rounded shadow-sm my-3">
+            <p class="mb-0" id="staticText">@((MarkupString)Text)</p>
+        </div>
+    </div>
+</div>
+
+
+@code {
+
+    [Parameter]
+    public string Text { get; set; }
+
+}

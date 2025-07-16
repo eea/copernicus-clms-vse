@@ -1,0 +1,505 @@
+﻿@page "/newjob"
+@using EEA.CLMS.VSE.Core.Models
+@using EEA.CLMS.VSE.Core.ServiceData.Messaging
+@using EEA.CLMS.VSE.Core.Services
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using EEA.CLMS.VSE.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+@using EEA.CLMS.VSE.Core
+
+@rendermode InteractiveServer
+
+@inject NavigationManager NavigationManager
+@inject IProductLayerService ProductLayerService
+@inject IValidationJobService ValidationJobService
+@inject IValidationDatasetService ValidationDatasetService
+@inject IQueueProducer<VseJobQueueMessage> QueueProducer;
+
+@attribute [Authorize(Roles = "User, Admin")]
+
+<PageTitle>Create New Job</PageTitle>
+
+<AuthorizeView>
+    <Breadcrumb Segments="_breadcrumbSegments"/>
+
+    <div class="container mt-5 mx-0">
+        <GenericForm TModel="JobInputModel" Model="NewJobInput"
+                     OnValidSubmit="@CreateJob" OnReset="@ResetNewJobForm"
+                     OnCancel="@CancelNewJob" SubmitButtonText="Begin Validation"
+                     EnableSubmitButton="@_enableSubmitButton">
+            <FormContent>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="productLayerId" class="form-label">Product Layer<span class="text-danger">*</span></label>
+                    </div>
+                    <div class="col-md-9">
+                        <InputSelect id="productLayerId"
+                                     ValueExpression="@(() => NewJobInput.ProductLayerId)"
+                                     Value="NewJobInput.ProductLayerId" class="form-select"
+                                     ValueChanged="@((int args) => { NewJobInput.ProductLayerId = args; OnProductLayerChanged(args); })">
+                            <option value="">Select a product layer to validate</option>
+                            @foreach (var productLayer in ProductLayers)
+                            {
+                                <option value="@productLayer.Key">@productLayer.Value</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => NewJobInput.ProductLayerId" class="text-danger"/>
+                    </div>
+                </div>
+                
+                @if (_showBinInput)
+                {
+                    <div class="row mb-3">
+                        <div class="col-md-3">
+                            <div class="d-flex flex-column">
+                                <label class="form-label">
+                                    Bin Boundaries<span class="text-danger">*</span>
+                                </label>
+                                <small class="form-text text-muted">
+                                    Only applicable to continuous raster product layers
+                                </small>
+                            </div>
+                        </div>
+                        <div class="col-md-9">
+                            @for (int i = 0; i < NewJobInput.BinBoundaries.Count; i++)
+                            {
+                                var index = i;
+
+                                <div class="input-group mb-2">
+                                    <InputNumber TValue="int"
+                                                 Value="NewJobInput.BinBoundaries[index]"
+                                                 ValueChanged="@(value => UpdateBin(index, value))"
+                                                 ValueExpression="@(() => NewJobInput.BinBoundaries[index])"
+                                                 class="form-control bin-boundary-input"
+                                                 min="0"
+                                                 step="1" />
+
+                                    <button type="button" class="btn btn-outline-danger"
+                                            @onclick="@(() => RemoveBin(index))"
+                                            disabled="@(NewJobInput.BinBoundaries.Count <= 2)">
+                                        Remove
+                                    </button>
+                                </div>
+                            }
+
+                            <button type="button" class="btn btn-outline-primary" @onclick="AddBin">
+                                Add Bin Boundary
+                            </button>
+                            <ValidationMessage For="() => NewJobInput.BinBoundaries" class="text-danger" />
+                        </div>
+                    </div>
+                }
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="validationDatasetVersionId" class="form-label">Validation Dataset Version<span class="text-danger">*</span></label>
+                    </div>
+                    <div class="col-md-9">
+                        <InputSelect id="validationDatasetVersionId"
+                                     ValueExpression="@(() => NewJobInput.ValidationDatasetVersionId)"
+                                     Value="NewJobInput.ValidationDatasetVersionId" class="form-select"
+                                     ValueChanged="@((int args) => { NewJobInput.ValidationDatasetVersionId = args; OnValidationDatasetVersionChanged(args); })">
+                            <option value="">Select a validation dataset version</option>
+                            @foreach (var version in ValidationDatasets)
+                            {
+                                <option value="@version.Key">@version.Value</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => NewJobInput.ValidationDatasetVersionId" class="text-danger"/>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="validationDatasetAlgorithmId" class="form-label">Validation Algorithm Version<span class="text-danger">*</span></label>
+                    </div>
+                    <div class="col-md-9">
+                        <InputSelect id="validationDatasetAlgorithmId"
+                                     ValueExpression="@(() => NewJobInput.ValidationDatasetAlgorithmId)"
+                                     Value="NewJobInput.ValidationDatasetAlgorithmId" class="form-select"
+                                     ValueChanged="@((int args) => { NewJobInput.ValidationDatasetAlgorithmId = args; OnValidationDatasetAlgorithmChanged(args); })">
+                            <option value="">Select a validation algorithm version</option>
+                            @foreach (var algorithm in Algorithms)
+                            {
+                                <option value="@algorithm.Key">@algorithm.Value</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => NewJobInput.ValidationDatasetAlgorithmId" class="text-danger"/>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="qcToolOutputFile" class="form-label">QC Tool Output File</label>
+                    </div>
+                    <div class="col-md-9">
+                        <FileUpload AllowedFileTypes="allowedFileTypes"
+                                    FileType="FileType.QCToolOutput"
+                                    MaxFileSizeInMb="maxFileSizeInMb"
+                                    OnFileSelected="HandleQcToolOutputFileSelected"
+                                    OnUploadingChanged="HandleUploadingChanged"
+                                    OnClear="HandleFileClear" />
+                        <small class="form-text text-muted">Upload QC Tool Output JSON file (optional)</small>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="supportingDocumentation" class="form-label">Supporting Documentation</label>
+                    </div>
+                    <div class="col-md-9">
+                        <FileUpload AllowedFileTypes="allowedFileTypes"
+                                    FileType="FileType.SupportingDocumentation"
+                                    MaxFileSizeInMb="maxFileSizeInMb"
+                                    OnFileSelected="HandleSupportingDocumentationSelected"
+                                    OnUploadingChanged="HandleUploadingChanged" 
+                                    DisplayFileNameText="false" />
+                        <small class="form-text text-muted">Upload supporting documentation files (optional)</small>
+                        
+                        <!-- List the uploaded files -->
+                        <ul class="list-group mt-2">
+                            @foreach (var file in _supportingDocumentationFiles)
+                            {
+                                <li class="list-group-item d-flex justify-content-between align-items-center">
+                                    @file.FileName
+                                    @* type must be set to "button" to avoid triggering the form's submission *@
+                                    <button type="button" class="btn btn-sm btn-danger" @onclick="() => RemoveFile(file.FileId)">Remove</button>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                </div>
+
+            </FormContent>
+        </GenericForm>
+
+        <GenericModal ModalElementId="@jobConfirmationModalId" @ref="jobConfirmationModalRef"
+                      OnClose="@HandleModalClose" Title="Confirmation">
+            <BodyContent>
+                New job created successfully
+            </BodyContent>
+        </GenericModal>
+
+        <GenericModal ModalElementId="@errorModalId" @ref="errorModalRef" Title="Error">
+            <BodyContent>
+                @_errorMessage
+            </BodyContent>
+        </GenericModal>
+
+    </div>
+</AuthorizeView>
+
+@code {
+
+    // True if any FileUpload component is currently uploading a file
+    private Boolean _fileUploading;
+
+    [SupplyParameterFromForm]
+    private JobInputModel NewJobInput { get; set; } = new();
+
+    private Dictionary<int, string> ProductLayers { get; set; } = new();
+    private Dictionary<int, string> ValidationDatasets { get; set; } = new();
+    private Dictionary<int, string> Algorithms { get; set; } = new();
+
+    private readonly List<BreadcrumbSegment> _breadcrumbSegments = new()
+    {
+        new BreadcrumbSegment { Name = "Jobs", Uri = "/jobs", IsCurrentPage = false },
+        new BreadcrumbSegment { Name = "New", Uri = "/newjob", IsCurrentPage = true }
+    };
+
+    // Error message to display on the error modal
+    private string? _errorMessage;
+
+    private readonly string jobConfirmationModalId = "confirmationModal";
+    private readonly string errorModalId = "errorModal";
+
+    private GenericModal? jobConfirmationModalRef;
+    private GenericModal? errorModalRef;
+
+    private bool _enableSubmitButton;
+    private bool _showBinInput = false;
+
+    private readonly string[] allowedFileTypes =
+    {
+        // Geospatial file formats
+        "gpkg",
+        "shp",
+
+        // Data files
+        "json",
+        "csv",
+        "txt",
+
+        // Document formats
+        "pdf",
+        "doc",
+        "docx",
+        "xls",
+        "xlsx",
+
+        // Image formats
+        "jpg",
+        "jpeg",
+        "png",
+        "tif",
+        "tiff",
+
+        // Compressed file formats
+        "zip",
+        "rar",
+        "7z",
+
+        // Other potential formats
+        "gdb",
+        "sqlite"
+    };
+
+    private readonly int maxFileSizeInMb = 100;
+
+    private string? _fileValidationMessage;
+    private List<UploadedFile> _supportingDocumentationFiles = new List<UploadedFile>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+
+        // Load validation algorithm versions
+        Algorithms = await ValidationDatasetService.GetAllValidationAlgorithmNameAndIds();
+
+        // Load product layers
+        ProductLayers = await ProductLayerService.GetAllProductLayerNameAndIds();
+    }
+
+    private async Task OnProductLayerChanged(int newValue)
+    {
+        int productLayerId = Convert.ToInt32(newValue);
+        if (productLayerId > 0)
+        {
+            ValidationDatasets = await ValidationDatasetService.GetAllValidationDatasetVersionNameAndIds(productLayerId);
+        }
+        else
+        {
+            ValidationDatasets.Clear();
+        }
+
+        // Enable the bin boundary user input when the selected product layer is of type continuous raster
+        var productLayer = await ProductLayerService.GetProductLayerById(productLayerId);
+
+        if (productLayer.ProductLayerType == ProductLayerType.ContinuousRaster)
+        {
+            _showBinInput = true;
+            NewJobInput.IsBinInputRequired = true;
+        }
+        else
+        {
+            _showBinInput = false;
+            NewJobInput.IsBinInputRequired = false;
+            NewJobInput.BinBoundaries.Clear();
+        }
+
+        // Reset the selected version when changing the validation dataset
+        NewJobInput.ValidationDatasetVersionId = 0;
+        UpdateSubmitButtonState();
+        StateHasChanged();
+    }
+
+    private void OnValidationDatasetVersionChanged(int newValue)
+    {
+        NewJobInput.ValidationDatasetVersionId = newValue;
+        UpdateSubmitButtonState();
+    }
+
+    private void OnValidationDatasetAlgorithmChanged(int newValue)
+    {
+        NewJobInput.ValidationDatasetAlgorithmId = newValue;
+        UpdateSubmitButtonState();
+    }
+
+
+    /// <summary>
+    /// Handles the selection of a QC Tool Output file.
+    /// This method is called when a file is selected using the FileUpload component for QC Tool Output.
+    /// It stores the selected file ID and updates the submit button state.
+    /// </summary>
+    /// <param name="fileId">The ID of the selected QC Tool Output file.</param>
+    private void HandleQcToolOutputFileSelected(UploadedFile uploadedFile)
+    {
+        // Ignore file with an ID of 0 as this just represents the default, empty file uploader
+        if (uploadedFile.FileId != 0)
+        {
+            NewJobInput.QcToolOutputFileId = uploadedFile.FileId;
+            UpdateSubmitButtonState();
+        }
+    }
+
+    /// <summary>
+    /// Handles the selection of a supporting documentation file.
+    /// This method is called each time a file is selected using the FileUpload component for supporting documentation.
+    /// It adds the selected file ID to the list of supporting documentation file IDs and updates the submit button state.
+    /// Multiple files can be added over time, but only one file can be selected at a time.
+    /// </summary>
+    /// <param name="fileId">The ID of the selected Supporting Documentation file.</param>
+    private void HandleSupportingDocumentationSelected(UploadedFile uploadedFile)
+    {
+        // Ignore file with an ID of 0 as this just represents the default, empty file uploader
+        if (uploadedFile.FileId != 0)
+        {
+            _supportingDocumentationFiles.Add(uploadedFile);
+        }
+
+        UpdateSubmitButtonState();
+    }
+
+    private void UpdateSubmitButtonState()
+    {
+        _enableSubmitButton =
+            NewJobInput.ProductLayerId != 0 &&
+            NewJobInput.ValidationDatasetVersionId != 0 &&
+            NewJobInput.ValidationDatasetAlgorithmId != 0
+            && (_fileUploading == false);
+    }
+
+    private void RemoveFile(int fileId)
+    {
+        var fileToRemove = _supportingDocumentationFiles.FirstOrDefault(f => f.FileId == fileId);
+        if (fileToRemove != null)
+        {
+            _supportingDocumentationFiles.Remove(fileToRemove);
+            UpdateSubmitButtonState();
+        }
+    }
+
+    private async Task HandleFileClear(FileType fileType)
+    {
+        switch (fileType)
+        {
+            case FileType.QCToolOutput:
+                NewJobInput.QcToolOutputFileId = 0;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Handles the event when any FileUpload component's uploading state changes.
+    /// Updates the `_fileUploading` state and checks whether to update the submit button state.
+    /// </summary>
+    /// <param name="isUploading">The current uploading status of the FileUpload component.</param>
+    private void HandleUploadingChanged(bool isUploading)
+    {
+        _fileUploading = isUploading;
+        UpdateSubmitButtonState();
+    }
+
+    private async Task CreateJob(JobInputModel inputModel)
+    {
+        try
+        {
+            // Check that bins are in ascending order
+            if (NewJobInput.BinBoundaries.Any() && !AreBinsAscending(NewJobInput.BinBoundaries))
+            {
+                _errorMessage = "Bin boundaries must be in ascending order.";
+                if (errorModalRef != null)
+                    await errorModalRef.ShowModalAsync();
+                return;
+            }
+
+            // Create job object from validated input model
+            var jobInputModel = new JobInputModel
+            {
+                ProductLayerId = NewJobInput.ProductLayerId,
+                ValidationDatasetVersionId = NewJobInput.ValidationDatasetVersionId,
+                ValidationDatasetAlgorithmId = NewJobInput.ValidationDatasetAlgorithmId,
+                QcToolOutputFileId = NewJobInput.QcToolOutputFileId,
+                SupportingDocumentationFileIds = NewJobInput.SupportingDocumentationFileIds,
+                BinBoundaries = NewJobInput.BinBoundaries
+            };
+
+            // Store the uploaded supporting documentation file IDs in the input model
+            jobInputModel.SupportingDocumentationFileIds = _supportingDocumentationFiles.Select(file => file.FileId).ToList();
+
+            await ValidationJobService.CreateValidationJob(jobInputModel);
+
+            await jobConfirmationModalRef.ShowModalAsync();
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Redirect to the main Job page
+    /// </summary>
+    private void CancelNewJob()
+    {
+        NavigationManager.NavigateTo("/jobs");
+    }
+
+    /// <summary>
+    /// To be used to reset the form.
+    /// </summary>
+    private void ResetNewJobForm()
+    {
+        NewJobInput = new JobInputModel();
+        _supportingDocumentationFiles.Clear();
+        _showBinInput = false;
+        NewJobInput.IsBinInputRequired = false;
+        NewJobInput.BinBoundaries.Clear();
+        UpdateSubmitButtonState();
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Redirect back to the main job page when the confirmation modal is closed
+    /// </summary>
+    private void HandleModalClose()
+    {
+        NavigationManager.NavigateTo("/jobs");
+    }
+
+    /// <summary>
+    /// Add a new bin boundary by extending the last value by 10 units.
+    /// </summary>
+    private void AddBin()
+    {
+        var next = NewJobInput.BinBoundaries.Any() ? NewJobInput.BinBoundaries.Last() + 10 : 0;
+
+        NewJobInput.BinBoundaries.Add(next);
+    }
+
+    /// <summary>
+    /// Remove the bin boundary at the given index if it is valid and at least two bins remain.
+    /// </summary>
+    /// <param name="index">Index of the bin to remove.</param>
+    private void RemoveBin(int index)
+    {
+        if (index >= 0 && index < NewJobInput.BinBoundaries.Count && NewJobInput.BinBoundaries.Count > 2)
+        {
+            NewJobInput.BinBoundaries.RemoveAt(index);
+        }
+    }
+
+    private void UpdateBin(int index, int value)
+    {
+        if (value >= 0 && index >= 0 && index < NewJobInput.BinBoundaries.Count)
+            NewJobInput.BinBoundaries[index] = value;
+    }
+
+    private bool AreBinsAscending(List<int> bins)
+    {
+        for (int i = 1; i < bins.Count; i++)
+        {
+            if (bins[i] <= bins[i - 1])
+                return false;
+        }
+        return true;
+    }
+
+}

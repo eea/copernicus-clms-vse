@@ -1,0 +1,210 @@
+﻿@using EEA.CLMS.VSE.Core
+@using EEA.CLMS.VSE.Core.CustomExceptions
+@using EEA.CLMS.VSE.Core.Services.FileServices
+@using EEA.CLMS.VSE.Web.Components.Entities
+@rendermode InteractiveServer
+
+@inject NavigationManager NavigationManager
+@inject IFileUploaderService FileUploaderService
+@inject ILogger<FileUpload> Logger;
+
+<div class="card">
+    <div class="card-body">
+        <label for="@("FileUpload" + FileType)" class="btn btn-light">Choose file</label>
+        <label>@InputFileMessage</label>
+        <InputFile id="@("FileUpload" + FileType)" OnChange="HandleFileSelected" @onclick="FileClick" hidden/>
+
+
+        @if (!string.IsNullOrEmpty(_validationMessage))
+        {
+            <div class="text-danger mt-2">@_validationMessage</div>
+        }
+
+        @if (OnClear.HasDelegate)
+        {
+            <button type="button" class="btn btn-danger float-right" @onclick="ConfirmClear">Clear</button>
+        }
+
+        @if (_uploading)
+        {
+            <p>Uploading...</p>
+        }
+
+    </div>
+</div>
+<GenericModal ModalElementId="@confirmClearModalId" @ref="confirmClearModalRef" Title="Confirm Clear">
+    <BodyContent>
+        <p>Are you sure you want to delete this file?</p>
+        <p>This action cannot be undone.</p>
+    </BodyContent>
+    <FooterContent>
+        <button class="btn btn-danger" @onclick="Clear" type="button">Clear</button>
+    </FooterContent>
+</GenericModal>
+
+@code {
+    private string? _validationMessage;
+    private bool _uploading = false;
+    private string confirmClearModalId => $"{FileType.ToString()}confirmClearModal";
+    private string InputFileMessage = "";
+
+    private GenericModal? confirmClearModalRef;
+
+    private CancellationTokenSource _cancellationTokenSource = new();
+
+    [Parameter]
+    public EventCallback<UploadedFile> OnFileSelected { get; set; }
+
+    [Parameter]
+    public FileType FileType { get; set; }
+
+    [Parameter]
+    public bool DisplayFileNameText { get; set; } = true;
+
+    [Parameter]
+    public string[] AllowedFileTypes { get; set; } = Array.Empty<string>();
+
+    [Parameter]
+    public long MaxFileSizeInMb { get; set; } = 100; // Default to 100 MB
+
+    [Parameter]
+    public EventCallback<string> OnValidationMessageChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OnUploadingChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<FileType> OnClear { get; set; }
+
+    private async void FileClick()
+    {
+        // wipes the validation message
+        _validationMessage = "";
+        await OnValidationMessageChanged.InvokeAsync(_validationMessage);
+
+        await _cancellationTokenSource.CancelAsync();
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Opens the 'confirm clear' modal for the specified file.
+    /// </summary>
+    /// <param name="vseFileId">The ID of the file to be deleted.</param>
+    private async Task ConfirmClear()
+    {
+        if (confirmClearModalRef != null)
+        {
+            // Store the user ID to reactivate within the modal which will allow the reactivate user method to know which user to reactivate
+            await confirmClearModalRef.ShowModalAsync(FileType.ToString());
+        }
+    }
+
+    private async void Clear()
+    {
+        string? fileTypeString = confirmClearModalRef?.TemporaryId;
+        Enum.TryParse(fileTypeString, out FileType fileType);
+
+        await confirmClearModalRef.HideModalAsync();
+
+        // wipes the file selected
+        var resetUploadedFile = new UploadedFile
+        {
+            FileId = 0,
+            FileName = ""
+        };
+        InputFileMessage = "";
+
+        await OnFileSelected.InvokeAsync(resetUploadedFile);
+        _uploading = false;
+
+        // wipes the validation message
+        _validationMessage = "";
+        await OnValidationMessageChanged.InvokeAsync(_validationMessage);
+        await OnClear.InvokeAsync(fileType);
+
+        StateHasChanged();
+    }
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        _uploading = true;
+        await NotifyParentOfUploadingState();
+        _cancellationTokenSource = new CancellationTokenSource();
+
+        // wipe any pre-existing error and inputs
+        await OnValidationMessageChanged.InvokeAsync(string.Empty);
+        var resetUploadedFile = new UploadedFile
+        {
+            FileId = 0,
+            FileName = ""
+        };
+
+        await OnFileSelected.InvokeAsync(resetUploadedFile);
+        StateHasChanged();
+
+        // validates the file, throws a specific exception when invalid
+        try
+        {
+            await FileUploaderService.ValidateFile(e.File, FileType, MaxFileSizeInMb, AllowedFileTypes);
+        }
+        catch (Exception ex)
+        {
+            if (ex is FileInvalidException fileInvalidException)
+            {
+                _validationMessage = fileInvalidException.ValidationError;
+            }
+            else
+            {
+                _validationMessage = ex.Message;
+            }
+
+            await OnValidationMessageChanged.InvokeAsync(_validationMessage);
+            StateHasChanged();
+
+            // Discontinue the upload process
+            _uploading = false;
+            await NotifyParentOfUploadingState();
+            return;
+        }
+
+        try
+        {
+            if (DisplayFileNameText)
+            {
+                InputFileMessage = e.File.Name;
+            }
+
+            // upload the file and invoke the change event to return the fileId to the caller
+            int fileId = await FileUploaderService.UploadFileToStorage(e.File, FileType, _cancellationTokenSource.Token);
+
+            var uploadedFile = new UploadedFile
+            {
+                FileId = fileId,
+                FileName = e.File.Name
+            };
+
+            await OnFileSelected.InvokeAsync(uploadedFile);
+        }
+        catch (TaskCanceledException)
+        {
+            // the upload has been cancelled, we need not show anything in the UI
+            await OnValidationMessageChanged.InvokeAsync(null);
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _validationMessage = $"Unable to upload file: {ex.Message}";
+            Logger.LogError($"Unable to upload file: {ex.Message}", ex);
+            await OnValidationMessageChanged.InvokeAsync(_validationMessage);
+            StateHasChanged();
+        }
+        _uploading = false;
+        await NotifyParentOfUploadingState();
+    }
+
+    private async Task NotifyParentOfUploadingState()
+    {
+        await OnUploadingChanged.InvokeAsync(_uploading);
+    }
+
+}

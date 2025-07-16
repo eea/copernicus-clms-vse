@@ -1,0 +1,23 @@
+databaseType = "PostgreSql"
+id = "afbb8a8f-2e59-4e34-8a43-b3e6af699a1c"
+name = "EEA.CLMS.VSE.Database"
+
+[flyway]
+locations = ["filesystem:migrations"]
+mixed = true
+outOfOrder = true
+validateMigrationNaming = true
+
+[flyway.check]
+majorTolerance = 0
+
+[flywayDesktop]
+developmentEnvironment = "development"
+schemaModel = "schema-model"
+shadowEnvironment = "shadow"
+
+[redgateCompare]
+filterFile = "filter.rgf"
+
+[redgateCompare.postgresql.options.ignores]
+ignoreNewlinesInTextObjects = "off"

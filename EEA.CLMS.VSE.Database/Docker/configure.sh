@@ -1,0 +1,1 @@
+psql -d  "$POSTGRES_DB" -v password="$PGPASSWORD" -v projectname="$PROJECT_NAME" -v adminrole="${PROJECT_NAME}_admin" -v restrictedrole="${PROJECT_NAME}_restricted" -v approle="${PROJECT_NAME}_app" -v databasename="$POSTGRES_DB" -f /build/ConfigureEnvironment.sql    

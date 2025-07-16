@@ -1,0 +1,104 @@
+@import "variables";
+@import "base";
+
+#blazor-error-ui {
+  background: lightyellow;
+  bottom: 0;
+  box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+  display: none;
+  left: 0;
+  padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+  position: fixed;
+  width: 100%;
+  z-index: 1000;
+}
+
+#blazor-error-ui .dismiss {
+  cursor: pointer;
+  position: absolute;
+  right: 0.75rem;
+  top: 0.5rem;
+}
+
+.header-wrapper {
+  height: 80px;
+  display: flex;
+}
+
+.header-element {
+  float: left;
+  margin: auto 10px;
+  height: 50px;
+}
+
+#signinElement {
+  width: 100%;
+
+  a {
+    float: right;
+    display: block;
+    margin: auto 20px;
+  }
+}
+
+.light-background {
+  background-color: lightgrey;
+}
+
+.float-right {
+  float: right;
+}
+
+.sort-arrow {
+  font-size: 1.5rem;
+  line-height: 1;
+  margin-left: 0.5rem;
+}
+
+.cursor-pointer {
+  cursor: pointer;
+}
+
+.inline-block {
+  display: inline-block;
+}
+
+.flex-auto {
+  flex: auto;
+}
+
+.carousel-control-prev-icon {
+  filter: invert(100%);
+}
+
+.carousel-control-next-icon {
+  filter: invert(100%);
+}
+
+.carousel-img {
+  height: 500px;
+  object-fit: contain;
+}
+
+.carousel-text {
+  color: black;
+  font-weight: bold;
+}
+
+.sorting-column {
+  user-select: none;
+}
+
+.sorting-column-pointer {
+  cursor: pointer;
+}
+
+/* 
+   Prevent green highlight on bin boundary inputs when they are marked as 'valid' after the user edits the value.
+   But only for inputs with the custom 'bin-boundary-input' class.
+*/
+input.bin-boundary-input.modified.valid {
+    border-color: #ced4da !important; /* Reset to the default Bootstrap border colour */
+    box-shadow: none !important; /* Remove green shadow */
+    outline: none !important;
+}

@@ -1,0 +1,40 @@
+{
+  "name": "eea.clmse.vse",
+  "version": "1.0.0",
+  "description": "",
+  "main": "gulpfile.js",
+  "author": "EEA",
+  "private": true,
+  "scripts": {
+    "build": "gulp"
+  },
+  "devDependencies": {
+    "eslint-plugin-unused-imports": "^2.0.0",
+    "gulp": "^5.0.0",
+    "gulp-concat": "^2.6.1",
+    "gulp-csso": "^4.0.1",
+    "gulp-environments": "^1.0.1",
+    "gulp-esbuild": "^0.11.1",
+    "gulp-rename": "^2.0.0",
+    "gulp-sass": "^5.1.0",
+    "sass": "^1.56.1",
+    "standard": "^17.0.0"
+  },
+  "dependencies": {
+    "@fortawesome/fontawesome-free": "^6.2.1",
+    "@popperjs/core": "^2.11.6",
+    "bootstrap": "^5.2.2",
+    "datatables.net": "^1.13.1",
+    "datatables.net-dt": "^1.13.1",
+    "date-fns": "^3.6.0",
+    "file-saver": "^2.0.5",
+    "jquery": "^3.6.1",
+    "jquery-ui-dist": "^1.13.2",
+    "jquery-ui-touch-punch": "^0.2.3",
+    "jquery-validation": "^1.19.5",
+    "jquery-validation-unobtrusive": "^4.0.0",
+    "ol": "^7.1.0",
+    "ol-ext": "^4.0.4",
+    "proj4": "^2.8.0"
+  }
+}

@@ -1,0 +1,1014 @@
+﻿@page "/editjob/{jobId:int}"
+@using EEA.CLMS.VSE.Core
+@using EEA.CLMS.VSE.Core.Models
+@using EEA.CLMS.VSE.Core.ServiceData
+@using EEA.CLMS.VSE.Core.Services
+@using EEA.CLMS.VSE.Core.Services.FileServices
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using EEA.CLMS.VSE.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.StaticFiles
+
+@rendermode InteractiveServer
+
+@inject IJSRuntime JS
+
+@inject NavigationManager NavigationManager
+@inject IValidationJobService ValidationJobService
+@inject IActivityService ActivityService
+@inject IFileDownloaderService FileDownloaderService
+
+
+@attribute [Authorize(Roles = "User, Admin")]
+
+<PageTitle>Edit Existing Job</PageTitle>
+
+<AuthorizeView>
+<Breadcrumb Segments="_breadcrumbSegments"/>
+<div class="mt-4">
+
+    <!-- Single row for two columns -->
+    <div class="row mb-3">
+
+        <!-- Left column contains the form inputs -->
+        <div class="col-md-6">
+            <h2>Job Information</h2>
+            <div class="row mb-3">
+                <label class="col-md-4 col-form-label">Product Layer Type</label>
+                <div class="col-md-8">
+                    <select id="productLayerTypeId" class="form-control light-background" disabled readonly>
+                        <option>@_productLayerTypeDisplayName</option>
+                    </select>
+                </div>
+            </div>
+            <div class="row mb-3">
+                <label class="col-md-4 col-form-label">Product Layer Dataset</label>
+                <div class="col-md-8">
+                    <select id="productLayerDatasetId" class="form-control light-background" disabled readonly>
+                        <option>@_productLayerDisplayName</option>
+                    </select>
+                </div>
+            </div>
+            <div class="row mb-3">
+                <label class="col-md-4 col-form-label">Validation Algorithm</label>
+                <div class="col-md-8">
+                    <select id="validationAlgorithmId" class="form-control light-background" disabled readonly>
+                        <option>@_validationAlgorithmDisplayName</option>
+                    </select>
+                </div>
+            </div>
+            <div class="row mb-3">
+                <label class="col-md-4 col-form-label">Bin Boundaries</label>
+                <div class="col-md-8">
+                    <select class="form-control light-background" disabled readonly multiple>
+                        @if (_binBoundaries != null && _binBoundaries.Any())
+                        {
+                            foreach (var bin in _binBoundaries)
+                            {
+                                <option>@bin</option>
+                            }
+                        }
+                        else
+                        {
+                            <option>No bin boundaries</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="row mb-3">
+                <label class="col-md-4 col-form-label">QC Tool Output</label>
+                <div class="col-md-6">
+                    <select id="qcToolOutputId" class="form-control light-background" disabled readonly>
+                        <option>@_qcToolOutputJsonFile?.FileName</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <FileDownload VseFileId="@_qcToolOutputJsonFile?.FileId"></FileDownload>
+                </div>
+            </div>
+            <div class="row mb-3">
+                <label for="supportingDocumentation" class="col-md-4 col-form-label">
+                    Supporting Documentation
+                </label>
+                <div class="col-md-8">
+                    @if (!IsReadOnly)
+                    {
+                        <FileUpload AllowedFileTypes="allowedFileTypes"
+                                    FileType="FileType.SupportingDocumentation"
+                                    MaxFileSizeInMb="maxFileSizeInMb"
+                                    OnFileSelected="HandleSupportingDocumentationSelected"
+                                    OnUploadingChanged="HandleUploadingChanged"
+                                    DisplayFileNameText="false"/>
+                    }
+
+                    <div class="mt-2">
+                        <span class="text-muted">Existing supporting documentation file(s) (optional):</span>
+                        @if (_supportingDocumentationFiles.Any())
+                        {
+                            <ul class="list-group mt-2">
+
+                                @foreach (var file in _supportingDocumentationFiles)
+                                {
+                                    <li class="list-group-item d-flex justify-content-end align-items-center">
+                                        <div class="flex-auto">@file.FileName</div>
+                                        <FileDownload VseFileId="@file.FileId"></FileDownload>
+
+                                        @if (!IsReadOnly)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-danger" @onclick="() => RemoveFile(file.FileId)">Remove</button>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        else
+                        {
+                            <span class="text-muted fst-italic ms-1">None</span>
+                        }
+                    </div>
+                </div>
+            </div>
+            <div class="row mb-3">
+                <label for="usabilityReport" class="col-md-4 col-form-label">
+                    Usability Report
+                </label>
+                <div class="col-md-8">
+                    @if (!IsReadOnly)
+                    {
+                        <FileUpload AllowedFileTypes="allowedFileTypes"
+                                    FileType="FileType.UsabilityReport"
+                                    MaxFileSizeInMb="maxFileSizeInMb"
+                                    OnFileSelected="HandleUsabilityReportFileSelected"
+                                    OnUploadingChanged="HandleUploadingChanged"
+                                    OnClear="HandleFileClear"
+                                    DisplayFileNameText="false"/>
+                    }
+
+                    <div class="mt-2">
+                        <span class="text-muted">Existing usability report file (optional):</span>
+                        <span class="text-muted fst-italic ms-1">@(_existingUsabilityReportFile?.FileName ?? "None")</span>
+                        <FileDownload VseFileId="@_existingUsabilityReportFile?.FileId"></FileDownload>
+
+                        @if (!IsReadOnly)
+                        {
+                            <div class="mt-1">
+                                <small class="text-muted">Please upload a new file if you want to update the existing one.</small>
+                            </div>
+                        }
+
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- The right column contains the activity table -->
+        <div class="col-md-6">
+            <h2>Recent Activity</h2>
+            <GenericTable TItem="ActivityDisplay"
+                          TableElementId="@recentActivityTableId"
+                          Items="@_displayActivities"
+                          DisplayHeadersLookup="@activityDisplayHeadersLookup"
+                          CurrentPage="@currentPage"
+                          PageSize="@pageSize"
+                          TotalItems="@totalItems"
+                          PaginationEnabled="true"
+                          OnPageChanged="@LoadActivityData"
+                          DatatableOptions="@_scrollableDatatableOptions"
+                          OnActionRequested="@HandleActivityActionRequest"/>
+        </div>
+    </div>
+
+    <!-- The step table takes the full width below the input form and activities table -->
+    <div class="row">
+        <div class="col-12">
+            <GenericTable TItem="JobStepDisplay"
+                          TableElementId="@jobStepsTableId"
+                          Items="@_jobStepDisplays"
+                          DisplayHeadersLookup="@jobStepDisplayHeadersLookup"
+                          OnActionRequested="@HandleActionRequest"
+                          SortColumnIndex="0"
+                          OnCheckboxChanged="@HandleCheckboxChanged"/>
+        </div>
+    </div>
+
+    <div class="row mt-3 justify-content-end">
+        <div class="col-md-auto text-end">
+            <label for="validationReport" class="mb-0">
+                Validation Report<span class="text-danger">*</span>
+            </label>
+        </div>
+        <div class="col-md-3">
+            @if (!IsReadOnly)
+            {
+                <FileUpload AllowedFileTypes="allowedFileTypes"
+                            FileType="FileType.ValidationReport"
+                            MaxFileSizeInMb="maxFileSizeInMb"
+                            OnFileSelected="HandleValidationReportFileSelected"
+                            OnUploadingChanged="HandleUploadingChanged"
+                            OnClear="HandleFileClear"
+                            DisplayFileNameText="false"/>
+            }
+
+            @if (_validationReportFile != null)
+            {
+                <div class="mt-2">
+                    <span class="text-muted">Existing validation report file:</span>
+                    <span class="text-muted fst-italic ms-1">@(_validationReportFile.FileName ?? "None")</span>
+                    <FileDownload VseFileId="@_validationReportFile?.FileId"></FileDownload>
+
+                    @if (!IsReadOnly)
+                    {
+                        <div class="mt-1">
+                            <small class="text-muted">Please upload a new file if you want to update the existing one.</small>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+    
+    <div class="row mt-3 justify-content-end">
+        <div class="col-md-auto text-end">
+            <MultipleFileDownload 
+                FileIds="@(new List<int?> { 
+                             _qcToolOutputJsonFile?.FileId,
+                             _validationReportFile?.FileId,
+                             _existingUsabilityReportFile?.FileId
+                         }.Concat(_supportingDocumentationFiles?.Select(doc => doc?.FileId) ?? Enumerable.Empty<int?>()).ToList())"
+                ButtonText="Download All Job Files"
+                ZipFileName="@(_editPageTitle + " Job Files")" />
+        </div>
+    </div>
+
+    <div class="row mt-3 justify-content-end">
+        @if (!IsReadOnly)
+        {
+            <div class="col-md-auto text-end">
+                <small class="form-text text-muted d-block mb-2">
+                    All validation steps must be complete and the validation report uploaded before you can finalise this job.
+                </small>
+
+                <div class="d-flex flex-column align-items-end">
+                    <button class="btn btn-success mb-2" @onclick="FinaliseValidationJob" disabled="@(!_enableSubmitButton)">
+                        Finalise Validation Job
+                    </button>
+
+                    @if (CanAbortJob)
+                    {
+                        <button class="btn btn-danger px-4 mb-2" @onclick="ConfirmAbortJob">Abort Job</button>
+                    }
+
+                    <button class="btn btn-secondary mb-2" @onclick="CancelEditJob">Cancel</button>
+
+                </div>
+            </div>
+        }
+    </div>
+
+</div>
+
+<!-- A modal to display an input text box, allowing the user to add a comment for a specific validation step  -->
+<GenericModal ModalElementId="@newCommentModalId" @ref="newCommentModalRef" Title="Add New Comment" Size="ModalSize.Large">
+    <BodyContent>
+        <GenericForm TModel="ValidationStepCommentInputModel" Model="ValidationStepCommentInput" OnValidSubmit="@SubmitNewComment" SubmitButtonText="Submit Comment">
+            <FormContent>
+                <div class="mb-3">
+                    <p>A new comment will be created and associated with the selected validation step.</p>
+                </div>
+
+                <div class="mb-3">
+                    <label for="comment" class="form-label">Comment</label>
+                    <InputText id="comment" @bind-Value="ValidationStepCommentInput.CommentText" class="form-control" placeholder="Enter your comment"/>
+                    <ValidationMessage For="() => ValidationStepCommentInput.CommentText" class="text-danger"/>
+                </div>
+            </FormContent>
+        </GenericForm>
+    </BodyContent>
+</GenericModal>
+
+<!-- A modal to display a validation step's results, including images and download links for files -->
+<GenericModal ModalElementId="@resultsModalId" @ref="resultsModalRef" Title="@validationStepResultsTitle" Size="ModalSize.ExtraLarge">
+    <BodyContent>
+        @if (jobStepFileDisplays.Any(f => f.FileType == FileType.OutputPng))
+        {
+            <h4 class="mt-4">Result Images</h4>
+
+            <!-- Bootstrap Carousel for images -->
+            <div id="imageCarousel" class="carousel slide">
+                <div class="carousel-inner">
+                    @for (int index = 0; index < jobStepPngCount; index++)
+                    {
+                        var file = jobStepFileDisplays.Where(f => f.FileType == FileType.OutputPng).ElementAt(index);
+                        <!-- Set only the first image as active -->
+                        <div class="carousel-item @(index == 0 ? "active" : "")">
+                            <img src="data:image/png;base64,@file.Base64Image"
+                                 class="d-block w-100 img-fluid carousel-img"
+                                 alt="@file.DisplayName"/>
+
+                            <!-- The caption contains a download button and an image counter -->
+                            <div class="text-center mt-3">
+                                <p class="mb-2 carousel-text">
+                                    @(index + 1) / @jobStepPngCount
+                                </p>
+                                <button class="btn btn-secondary" @onclick="@(async () => await DownloadFileOnDemand(file.VseFileId, file.DisplayName, file.FileType))">
+                                    Download @file.DisplayName
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <!-- Carousel controls -->
+                <button class="carousel-control-prev" type="button" data-bs-target="#imageCarousel" data-bs-slide="prev">
+                    <!-- invert(100%) darkens the arrow colour -->
+                    <span class="carousel-control-prev-icon" aria-hidden="true"></span>
+                    <!-- For screen readers -->
+                    <span class="visually-hidden">Previous</span>
+                </button>
+                <button class="carousel-control-next" type="button" data-bs-target="#imageCarousel" data-bs-slide="next">
+                    <span class="carousel-control-next-icon" aria-hidden="true"></span>
+                    <span class="visually-hidden">Next</span>
+                </button>
+            </div>
+        }
+
+        <!-- Display download links for non-image files -->
+        @if (jobStepFileDisplays.Any(f => f.FileType != FileType.OutputPng))
+        {
+            <h4 class="mt-4">Downloadable Files</h4>
+
+            <div class="row mt-4">
+                @foreach (var file in jobStepFileDisplays.Where(f => f.FileType != FileType.OutputPng))
+                {
+                    <div class="col-md-6 mb-2 text-center">
+                        <button class="btn btn-primary w-100" @onclick="@(async () => await DownloadFileOnDemand(file.VseFileId, file.DisplayName, file.FileType))">
+                            Download @file.DisplayName
+                        </button>
+                    </div>
+                }
+            </div>
+        }
+
+        <!-- Display Message if No Files Exist -->
+        @if (!jobStepFileDisplays.Any())
+        {
+            <p>No files found for this validation step.</p>
+        }
+    </BodyContent>
+    <FooterContent>
+        @if (jobStepFileDisplays.Any())
+        {
+        <MultipleFileDownload 
+            FileIds="@(jobStepFileDisplays.Select(file => (int?)file.VseFileId).ToList())"
+            ButtonText="Download All" 
+            ZipFileName="@validationStepResultsTitle"/>
+        }
+    </FooterContent>
+</GenericModal>
+
+<!-- Modal to confirm job abort -->
+<GenericModal ModalElementId="@confirmAbortModalId" @ref="confirmAbortModalRef" Title="Confirm Abort">
+    <BodyContent>
+        Are you sure you want to abort this job?
+    </BodyContent>
+    <FooterContent>
+        <button class="btn btn-danger" @onclick="AbortJob">Abort Job</button>
+    </FooterContent>
+</GenericModal>
+
+<!-- A modal to display a confirmation message after job edit that redirects to the Jobs page on close -->
+<GenericModal ModalElementId="@jobConfirmationModalId" @ref="jobConfirmationModalRef" OnClose="@CancelEditJob" Title="Confirmation">
+    <BodyContent>
+        Job finalised successfully.
+    </BodyContent>
+</GenericModal>
+
+<!-- A modal to display a confirmation message after a job has been aborted that redirects to the Jobs page on close -->
+<GenericModal ModalElementId="@jobAbortedModalId" @ref="jobAbortedModalRef" OnClose="@CancelEditJob" Title="Job Aborted">
+    <BodyContent>
+        Job aborted successfully.
+    </BodyContent>
+</GenericModal>
+
+<!-- A modal to display a confirmation message after a comment has been added (doesn't redirect back to the main Jobs page) -->
+<GenericModal ModalElementId="@commentConfirmationModalId" @ref="newCommentConfirmationModalRef" Title="Confirmation">
+    <BodyContent>
+        Comment added successfully.
+    </BodyContent>
+</GenericModal>
+
+<GenericModal ModalElementId="@errorModalId" @ref="errorModalRef" Title="Error">
+    <BodyContent>
+        @errorMessage
+    </BodyContent>
+</GenericModal>
+
+</AuthorizeView>
+
+@code {
+    // True if any FileUpload component is currently uploading a file
+    private bool _fileUploading;
+
+    [Parameter]
+    public int jobId { get; set; }
+
+    private string _editPageTitle { get; set; }
+    private string validationStepResultsTitle { get; set; } = "";
+    private string errorMessage { get; set; } = "";
+
+    private readonly string recentActivityTableId = "recentActivityTable";
+    private readonly string jobStepsTableId = "jobStepsTable";
+
+    private readonly string newCommentModalId = "newCommentModal";
+    private readonly string jobConfirmationModalId = "jobConfirmationModal";
+    private readonly string confirmAbortModalId = "confirmAbortModal";
+    private readonly string jobAbortedModalId = "jobAbortedConfirmationModal";
+    private readonly string commentConfirmationModalId = "commentConfirmationModal";
+    private readonly string errorModalId = "editJobErrorModal";
+    private readonly string resultsModalId = "resultsModal";
+
+    private GenericModal? newCommentModalRef;
+    private GenericModal? jobConfirmationModalRef;
+    private GenericModal? confirmAbortModalRef;
+    private GenericModal? jobAbortedModalRef;
+    private GenericModal? newCommentConfirmationModalRef;
+    private GenericModal? errorModalRef;
+    private GenericModal? resultsModalRef;
+
+    private bool IsReadOnly { get; set; }
+
+    private bool _enableSubmitButton;
+
+    //TODO This is copied from the NewJob page - perhaps it could be stored once elsewhere to remove duplication
+    private readonly string[] allowedFileTypes =
+    {
+        // Geospatial file formats
+        "gpkg",
+        "shp",
+
+        // Data files
+        "json",
+        "csv",
+        "txt",
+
+        // Document formats
+        "pdf",
+        "doc",
+        "docx",
+        "xls",
+        "xlsx",
+
+        // Image formats
+        "jpg",
+        "jpeg",
+        "png",
+        "tif",
+        "tiff",
+
+        // Compressed file formats
+        "zip",
+        "rar",
+        "7z",
+
+        // Other potential formats
+        "gdb",
+        "sqlite"
+    };
+
+    private readonly int maxFileSizeInMb = 100;
+
+    private string _productLayerTypeDisplayName;
+    private string _productLayerDisplayName;
+    private string _validationAlgorithmDisplayName;
+    private List<int>? _binBoundaries;
+    private UploadedFile? _qcToolOutputJsonFile;
+    private List<UploadedFile> _supportingDocumentationFiles = new();
+    private UploadedFile? _existingUsabilityReportFile;
+    private UploadedFile? _validationReportFile;
+    private List<JobStepDisplay> _jobStepDisplays = new();
+
+    private readonly List<GenericTableColumn> jobStepDisplayHeadersLookup = new()
+    {
+        new GenericTableColumn { PropertyName = "Step", DisplayName = "Step", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "Type", DisplayName = "Validation Type", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "Status", DisplayName = "Status", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "StepComplete", DisplayName = "Complete Step", ColumnType = GenericTableColumnType.Checkbox },
+        new GenericTableColumn { PropertyName = "Actions", DisplayName = "Actions", ColumnType = GenericTableColumnType.Actions }
+    };
+
+    private readonly List<GenericTableColumn> activityDisplayHeadersLookup = new()
+    {
+        new GenericTableColumn { PropertyName = "DisplayActivityText", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "DisplayCreatedAt", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "Actions", ColumnType = GenericTableColumnType.Actions }
+    };
+
+    private ActivityDisplay[] _displayActivities;
+
+    private readonly ValidationStepCommentInputModel ValidationStepCommentInput = new();
+
+    // To store Base64 strings for multiple images
+    private List<string> base64ImageStrings = new();
+
+    // To store file names and streams for non-image files
+    private List<JobStepFileDisplay> jobStepFileDisplays = new();
+
+    private int jobStepPngCount;
+
+    private bool CanAbortJob = false;
+
+    // Paginated table variables
+    private int currentPage = 1;
+    private readonly int pageSize = 10;
+    private int totalItems;
+
+    /// <summary>
+    /// Datatable options to add a scroll bar
+    /// </summary>
+    private readonly object _scrollableDatatableOptions = new
+    {
+        scrollY = "300px",
+        scrollCollapse = true
+    };
+
+    private List<BreadcrumbSegment> _breadcrumbSegments = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+
+        // Get Job information
+        var jobEditInfo = await ValidationJobService.GetValidationJobEditInfo(jobId);
+
+        // If the Job is complete, we know to make the editing aspects of the page read-only
+        if (jobEditInfo.JobStatus == Status.Complete || jobEditInfo.JobStatus == Status.Aborted)
+        {
+            IsReadOnly = true;
+        }
+        else if (jobEditInfo.JobStatus == Status.Started)
+        {
+            CanAbortJob = true;
+        }
+
+        // Get Validation Step information for the Job
+        await LoadJobStepData();
+
+        // Set the read-only parameters
+        _productLayerTypeDisplayName = jobEditInfo.ProductLayerTypeDisplayName;
+        _productLayerDisplayName = jobEditInfo.ProductLayerDisplayName;
+        _validationAlgorithmDisplayName = jobEditInfo.ValidationAlgorithmDisplayName;
+        _binBoundaries = jobEditInfo.BinBoundaries;
+        if (jobEditInfo.QcToolOutputJson != null)
+        {
+            _qcToolOutputJsonFile = new UploadedFile
+            {
+                FileId = jobEditInfo.QcToolOutputJson.VseFileId,
+                FileName = jobEditInfo.QcToolOutputJson.DisplayName
+            };
+        }
+
+        if (jobEditInfo.UsabilityReport != null)
+        {
+            _existingUsabilityReportFile = new UploadedFile
+            {
+                FileId = jobEditInfo.UsabilityReport.VseFileId,
+                FileName = jobEditInfo.UsabilityReport.DisplayName
+            };
+        }
+        if (jobEditInfo.ValidationReport != null)
+        {
+            _validationReportFile = new UploadedFile
+            {
+                FileId = jobEditInfo.ValidationReport.VseFileId,
+                FileName = jobEditInfo.ValidationReport.DisplayName
+            };
+            UpdateSubmitButtonState();
+        }
+
+        // Get the existing supporting documentation and convert them into UploadFile objects so that we can track edits made through the FileUploader
+        var supportingDocumentationFileDisplays = jobEditInfo.SupportingDocumentation;
+
+        if (supportingDocumentationFileDisplays != null)
+        {
+            _supportingDocumentationFiles = supportingDocumentationFileDisplays
+                .Select(fileDisplay => new UploadedFile
+                {
+                    FileId = fileDisplay.VseFileId,
+                    FileName = fileDisplay.DisplayName
+                })
+                .ToList();
+        }
+
+        // Get activities to display in the activities table
+        await LoadActivityData(currentPage);
+
+        //TODO Do we need to add the job created_at date to the title?
+        _editPageTitle = $"#{jobId} {_productLayerDisplayName} Validation";
+
+        _breadcrumbSegments = new List<BreadcrumbSegment>
+        {
+            new() { Name = "Jobs", Uri = "/jobs", IsCurrentPage = false },
+            new() { Name = $"{_editPageTitle}", Uri = $"{jobId}", IsCurrentPage = true }
+        };
+    }
+
+    private async Task LoadActivityData(int pageNumber)
+    {
+        var result = await ActivityService.GetPaginatedActivitiesForValidationJob(jobId, pageNumber, pageSize);
+        _displayActivities = result.Items.ToArray();
+        totalItems = result.TotalItems;
+        currentPage = result.CurrentPage;
+        StateHasChanged();
+    }
+
+    private async Task LoadJobStepData()
+    {
+        _jobStepDisplays = await ValidationJobService.GetValidationJobStepInfo(jobId);
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Handles the selection of a supporting documentation file.
+    /// This method is called each time a file is selected using the FileUpload component for supporting documentation.
+    /// It adds the selected file ID to the list of supporting documentation file IDs.
+    /// Multiple files can be added over time, but only one file can be selected at a time.
+    /// </summary>
+    /// <param name="fileId">The ID of the selected Supporting Documentation file.</param>
+    private async Task HandleSupportingDocumentationSelected(UploadedFile uploadedFile)
+    {
+        // Ignore file with an ID of 0 as this just represents the default, empty file uploader
+        if (uploadedFile.FileId != 0)
+        {
+            _supportingDocumentationFiles.Add(uploadedFile);
+            await ValidationJobService.AddFileToValidationJob(jobId, uploadedFile.FileId, FileType.SupportingDocumentation);
+        }
+    }
+
+    private async Task RemoveFile(int fileId)
+    {
+        var fileToRemove = _supportingDocumentationFiles.FirstOrDefault(f => f.FileId == fileId);
+        if (fileToRemove != null)
+        {
+            _supportingDocumentationFiles.Remove(fileToRemove);
+            await ValidationJobService.RemoveFileFromValidationJob(jobId, FileType.SupportingDocumentation, fileToRemove.FileId);
+        }
+    }
+
+    private async Task HandleUsabilityReportFileSelected(UploadedFile uploadedFile)
+    {
+        // Ignore file with an ID of 0 as this just represents the default, empty file uploader
+        if (uploadedFile.FileId != 0)
+        {
+            _existingUsabilityReportFile = uploadedFile;
+            await ValidationJobService.AddFileToValidationJob(jobId, uploadedFile.FileId, FileType.UsabilityReport);
+        }
+    }
+
+    private async Task HandleValidationReportFileSelected(UploadedFile uploadedFile)
+    {
+        // Ignore file with an ID of 0 as this just represents the default, empty file uploader
+        if (uploadedFile.FileId != 0)
+        {
+            _validationReportFile = uploadedFile;
+            await ValidationJobService.AddFileToValidationJob(jobId, uploadedFile.FileId, FileType.ValidationReport);
+            UpdateSubmitButtonState();
+        }
+    }
+
+    private async Task HandleFileClear(FileType fileType)
+    {
+        await ValidationJobService.RemoveFileFromValidationJob(jobId, fileType);
+        switch (fileType)
+        {
+            case FileType.UsabilityReport:
+                _existingUsabilityReportFile = null;
+                break;
+            case FileType.ValidationReport:
+                _validationReportFile = null;
+                UpdateSubmitButtonState();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Handles the event when any FileUpload component's uploading state changes.
+    /// Updates the '_fileUploading' state.
+    /// </summary>
+    /// <param name="isUploading">The current uploading status of the FileUpload component.</param>
+    private void HandleUploadingChanged(bool isUploading)
+    {
+        _fileUploading = isUploading;
+        UpdateSubmitButtonState();
+    }
+
+    private async Task HandleCheckboxChanged((JobStepDisplay Item, bool IsChecked) change)
+    {
+        if (change.Item != null)
+        {
+            change.Item.StepComplete = change.IsChecked;
+            await ValidationJobService.ChangeStepStatus(jobId, change.Item.ValidationStepId, change.IsChecked);
+            await LoadJobStepData();
+            await LoadActivityData(1);
+            UpdateSubmitButtonState();
+        }
+    }
+
+    /// <summary>
+    /// Redirect to the main Jobs page
+    /// </summary>
+    private void CancelEditJob()
+    {
+        NavigationManager.NavigateTo("/jobs");
+    }
+
+    private async Task ConfirmAbortJob()
+    {
+        await confirmAbortModalRef.ShowModalAsync();
+    }
+
+    /// <summary>
+    /// Sets the status of the job to Aborted
+    /// </summary>
+    private async Task AbortJob()
+    {
+        try
+        {
+            await ValidationJobService.AbortValidationJob(jobId);
+
+            await jobAbortedModalRef.ShowModalAsync();
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorModal();
+        }
+    }
+
+    private async Task FinaliseValidationJob()
+    {
+        try
+        {
+            await ValidationJobService.FinaliseValidationJob(jobId);
+
+            await jobConfirmationModalRef.ShowModalAsync();
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorModal();
+        }
+    }
+
+    /// <summary>
+    /// Requests an action to be performed on the specified validation step.
+    /// </summary>
+    /// <param name="jobStepDisplay">The job step associated with the request.</param>
+    /// <param name="actionType">The action to initiate.</param>
+    private async Task HandleActionRequest((JobStepDisplay jobStepDisplay, ActionType actionType) actionDetails)
+    {
+        var step = actionDetails.jobStepDisplay;
+        var actionType = actionDetails.actionType;
+
+        // Comment action type is currently the only expected action type for validation steps
+        if (actionType == ActionType.Comment)
+        {
+            await ShowAddCommentModal(step);
+        }
+        else if (actionType == ActionType.ShowResults)
+        {
+            await ShowResultsModal(step);
+        }
+        else if (actionType == ActionType.ShowError)
+        {
+            await ShowErrorModal(step.ErrorMessage);
+        }
+        else if (actionType == ActionType.DownloadResults)
+        {
+            await FetchResultFiles(step.ValidationStepId, false);
+            await DownloadStepFilesAsZip(step.Step);
+        }
+        else
+        {
+            throw new InvalidOperationException($"Unexpected action type: {actionType}");
+        }
+    }
+
+    /// <summary>
+    /// Requests an action to be performed on the specified activity.
+    /// </summary>
+    /// <param name="activityDisplay">The activity associated with the request.</param>
+    /// <param name="actionType">The action to initiate.</param>
+    private async Task HandleActivityActionRequest((ActivityDisplay activityDisplay, ActionType actionType) actionDetails)
+    {
+        var activity = actionDetails.activityDisplay;
+        var actionType = actionDetails.actionType;
+
+        if (actionType == ActionType.Download)
+        {
+            var file = await ActivityService.GetFileDisplayForActivity(activity.Id);
+            await DownloadFileOnDemand(file.VseFileId, file.DisplayName, file.FileType);
+        }
+        else
+        {
+            throw new InvalidOperationException($"Unexpected action type: {actionType}");
+        }
+    }
+
+    private async Task ShowErrorModal(String? message = null)
+    {
+        errorMessage = string.IsNullOrWhiteSpace(message)
+            ? "An error occurred, please contact an administrator."
+            : message;
+
+        await errorModalRef.ShowModalAsync();
+    }
+
+    /// <summary>
+    /// Opens the 'add comment' modal for the specified validation step.
+    /// </summary>
+    /// <param name="jobStepDisplay">The validation step to associate the new comment with.</param>
+    private async Task ShowAddCommentModal(JobStepDisplay jobStepDisplay)
+    {
+        // Clear the input
+        ValidationStepCommentInput.CommentText = string.Empty;
+        await newCommentModalRef.ShowModalAsync(jobStepDisplay.ValidationStepId.ToString());
+    }
+
+    private async Task SubmitNewComment(ValidationStepCommentInputModel validationStepCommentInputModel)
+    {
+        // Get the step ID from the newCommentModalRef
+        int validationStepId = int.Parse(newCommentModalRef?.TemporaryId);
+
+        string commentText = validationStepCommentInputModel.CommentText;
+
+        await ActivityService.CreateActivityForValidationStep(ActivityType.CommentAdded, jobId, validationStepId, commentText);
+
+        await newCommentModalRef.HideModalAsync();
+        await newCommentConfirmationModalRef.ShowModalAsync();
+
+        // Refresh the activities to display in the activities table
+        await LoadActivityData(currentPage);
+    }
+
+    /// <summary>
+    /// Opens the 'show results' modal for the specified validation step.
+    /// </summary>
+    /// <param name="jobStepDisplay">The validation step to associate the new comment with.</param>
+    private async Task ShowResultsModal(JobStepDisplay jobStepDisplay)
+    {
+        validationStepResultsTitle = $"Results for validation step '{jobStepDisplay.Step}'";
+        await FetchResultFiles(jobStepDisplay.ValidationStepId, true);
+        await resultsModalRef.ShowModalAsync();
+    }
+
+    /// <summary>
+    /// Fetch all files and images for the given validation step.
+    /// </summary>
+    /// <param name="validationJobStepId">The validation job step ID to fetch files from</param>
+    private async Task FetchResultFiles(int validationJobStepId, bool showModalAfterFetch)
+    {
+        // Clear previous data
+        jobStepFileDisplays.Clear();
+
+        // Fetch files related to the job step
+        jobStepFileDisplays = await ValidationJobService.GetJobStepFiles(validationJobStepId);
+
+        // Sort the results
+        // This will order them for when we display the images in the carousel or other file types in the file download list
+        jobStepFileDisplays = jobStepFileDisplays
+            .OrderBy(f => GetPrimaryResultsSortOrder(f.DisplayName))
+            // Push regression results to the end within each primary group
+            .ThenBy(f => f.DisplayName.Contains("regression", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            .ThenBy(f => GetSecondaryResultsSortOrder(f.DisplayName))
+            .ThenBy(f => f.DisplayName) // Ensure alphabetical sorting for any other types/categories
+            .ToList();
+
+        jobStepPngCount = jobStepFileDisplays.Count(f => f.FileType == FileType.OutputPng);
+
+        // Show the modal after fetching the files
+        if (showModalAfterFetch)
+        {
+            await resultsModalRef.ShowModalAsync();
+        }
+    }
+
+    /// <summary>
+    /// Get the primary sort order based on the type within the file display name(blind, plausibility, others)
+    /// </summary>
+    /// <param name="displayName"></param>
+    /// <returns></returns>
+    private int GetPrimaryResultsSortOrder(string displayName)
+    {
+        if (displayName.Contains("blind", StringComparison.OrdinalIgnoreCase)) return 1;
+        if (displayName.Contains("plausibility", StringComparison.OrdinalIgnoreCase)) return 2;
+        return 3; // Sort others last
+    }
+
+    /// <summary>
+    /// Get the secondary sort order based on the category within the file display name (overall, eea38, bgr, va, others)
+    /// </summary>
+    /// <param name="displayName"></param>
+    /// <returns></returns>
+    private int GetSecondaryResultsSortOrder(string displayName)
+    {
+        if (displayName.Contains("overall", StringComparison.OrdinalIgnoreCase)) return 0;
+        if (displayName.Contains("eea38", StringComparison.OrdinalIgnoreCase)) return 1;
+        if (displayName.Contains("bgr", StringComparison.OrdinalIgnoreCase)) return 2;
+        if (displayName.Contains("va", StringComparison.OrdinalIgnoreCase)) return 3;
+
+        return 4; // Sort others last
+    }
+
+
+    /// <summary>
+    /// Fetches the file stream for a given file on-demand then downloads the file.
+    /// </summary>
+    /// <param name="vseFileId">The ID of the file to download.</param>
+    /// <param name="displayName">The file  name of the downloaded file.</param>
+    /// <param name="fileType">The type of the file (e.g. CSV)</param>
+    /// <returns>A Task representing the asynchronous operation.</returns>
+    private async Task DownloadFileOnDemand(int vseFileId, string displayName, FileType fileType)
+    {
+        try
+        {
+            var fileStream = await FileDownloaderService.GetFileByFileId(vseFileId);
+            await DownloadFileAsync(fileStream, displayName, fileType);
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorModal("Failed to download file.");
+        }
+    }
+
+    /// <summary>
+    /// Download all step files for the current jobStepFileDisplays into a zip folder.
+    /// </summary>
+    private async Task DownloadStepFilesAsZip(string stepName)
+    {
+        try
+        {
+            var filesToDownload = jobStepFileDisplays.ToList();
+
+            if (filesToDownload == null || !filesToDownload.Any())
+            {
+                await ShowErrorModal("Failed to download zip file.");
+                return;
+            }
+
+            using var zipMemoryStream = new MemoryStream();
+            using (var archive = new System.IO.Compression.ZipArchive(zipMemoryStream, System.IO.Compression.ZipArchiveMode.Create, true))
+            {
+                foreach (var fileDisplay in filesToDownload)
+                {
+                    try
+                    {
+                        var fileStream = await FileDownloaderService.GetFileByFileId(fileDisplay.VseFileId);
+                        var entry = archive.CreateEntry(fileDisplay.DisplayName, System.IO.Compression.CompressionLevel.Optimal);
+                        using var entryStream = entry.Open();
+                        await fileStream.CopyToAsync(entryStream);
+                    }
+                    catch (Exception)
+                    {
+                        await ShowErrorModal("Failed to downloadd zip file.");
+                    }
+                }
+            }
+
+            zipMemoryStream.Position = 0;
+            var zipFileNameWithTimestamp = $"Results for validation step '{stepName}'_{DateTime.Now:yyyyMMdd_HHmmss}.zip";
+
+            await DownloadFileAsync(zipMemoryStream, zipFileNameWithTimestamp, FileType.OutputZip);
+        }
+        catch (Exception)
+        {
+            await ShowErrorModal("Failed to download zip file.");
+        }
+    }
+
+    /// <summary>
+    /// Downloads a file from the provided file stream.
+    /// Uses JavaScript interop to create a download link for the file on the user's browser and starts the download.
+    /// </summary>
+    /// <param name="fileStream">The file stream containing the file data.</param>
+    /// <param name="fileName">The name that the file will be saved as on the user's computer.</param>
+    /// <param name="fileType">The file type.</param>
+    /// <returns></returns>
+    private async Task DownloadFileAsync(Stream fileStream, string fileName, FileType fileType)
+    {
+        // Clone the stream into a MemoryStream to avoid the original being prematurely disposed
+        using var memoryStream = new MemoryStream();
+        await fileStream.CopyToAsync(memoryStream);
+        memoryStream.Position = 0; // Reset position to the beginning for reading
+
+        var streamRef = new DotNetStreamReference(memoryStream);
+        new FileExtensionContentTypeProvider().TryGetContentType(fileName, out string? mimeType);
+
+        await JS.InvokeVoidAsync("DownloadFile", fileName, streamRef, mimeType);
+    }
+
+    private void UpdateSubmitButtonState()
+    {
+        _enableSubmitButton =
+            _validationReportFile != null
+            && _jobStepDisplays.All(x => x.Status == Status.Complete || x.Status == Status.Skipped || x.Status == Status.Failed)
+            && _fileUploading == false;
+    }
+}

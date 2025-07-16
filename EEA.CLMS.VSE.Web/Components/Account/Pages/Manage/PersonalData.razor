@@ -1,0 +1,33 @@
+﻿@page "/Account/Manage/PersonalData"
+@using EEA.CLMS.VSE.Web.Authentication
+
+@inject IdentityUserAccessor UserAccessor
+
+<PageTitle>Account Data</PageTitle>
+
+<StatusMessage/>
+<h3>Account Data</h3>
+
+<div class="row">
+    <div class="col-md-6">
+        <p>You can download your personal information or deactivate your account here.</p>
+        <form action="Account/Manage/DownloadPersonalData" method="post">
+            <AntiforgeryToken/>
+            <button class="btn btn-primary" type="submit">Download</button>
+        </form>
+        <hr />
+        <p>
+            <a href="Account/Manage/DeletePersonalData" class="btn btn-danger">Deactivate my account</a>
+        </p>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _ = await UserAccessor.GetRequiredUserAsync(HttpContext);
+    }
+
+}

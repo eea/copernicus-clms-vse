@@ -1,0 +1,319 @@
+﻿@page "/newvalidationdataset"
+@using EEA.CLMS.VSE.Core.Models
+@using EEA.CLMS.VSE.Core.Services
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using EEA.CLMS.VSE.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+@using EEA.CLMS.VSE.Core
+
+@rendermode InteractiveServer
+
+@inject NavigationManager NavigationManager
+@inject IValidationDatasetService ValidationDatasetService
+@inject IProductLayerService ProductLayerService
+
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Create New Validation Dataset</PageTitle>
+
+<AuthorizeView>
+    <Breadcrumb Segments="_breadcrumbSegments" />
+
+    <div class="container mt-5 mx-0">
+        <GenericForm TModel="ValidationDatasetInputModel" Model="NewValidationDatasetInput"
+                     OnValidSubmit="@CreateNewValidationDataset" OnReset="@ResetNewValidationDatasetForm"
+                     OnCancel="@CancelNewValidationDataset" SubmitButtonText="Create new validation dataset"
+                     EnableSubmitButton="@_enableSubmitButton">
+            <FormContent>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="productLayerId" class="form-label">Product Layer<span class="text-danger">*</span></label>
+                    </div>
+                    <div class="col-md-9">
+                        <select id="productLayerId"
+                                class="form-control"
+                                @onchange="OnProductLayerSelected">
+                            <option value="0">Select a Product Layer</option>
+                            @foreach (var productLayer in _productLayers)
+                            {
+                                <option value="@productLayer.Key">@productLayer.Value</option>
+                            }
+                        </select>
+                        <ValidationMessage For="() => NewValidationDatasetInput.ProductLayerId" class="text-danger" />
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="valueColumn" class="form-label">Value Column<span class="text-danger">*</span></label>
+                    </div>
+                    <div class="col-md-9">
+                        <input id="valueColumn"
+                               @bind="NewValidationDatasetInput.ValueColumn"
+                               @oninput="HandleValueColumnChanged"
+                               type="text"
+                               class="form-control"
+                               placeholder="Enter name of the value column within the validation dataset to use for the analysis" />
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="blindValidationFile" class="form-label">Blind Validation File<span class="text-danger">*</span></label>
+                    </div>
+                    <div class="col-md-6">
+                        <FileUpload AllowedFileTypes="allowedFileTypes"
+                                    FileType="FileType.BlindValidation"
+                                    MaxFileSizeInMb="maxFileSizeInMb"
+                                    OnFileSelected="HandleBlindValidationFileSelected"
+                                    OnUploadingChanged="HandleUploadingChanged" />
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="plausibilityValidationFile" class="form-label">Plausibility Validation File</label>
+                    </div>
+                    <div class="col-md-9">
+                        <FileUpload AllowedFileTypes="allowedFileTypes"
+                                    FileType="FileType.PlausibilityValidation"
+                                    MaxFileSizeInMb="maxFileSizeInMb"
+                                    OnFileSelected="HandlePlausibilityFileSelected"
+                                    OnUploadingChanged="HandleUploadingChanged" />
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="comments" class="form-label">
+                            Comments<span class="text-danger">*</span>
+                        </label>
+                    </div>
+                    <div class="col-md-9">
+                        <textarea id="comments" @bind="NewValidationDatasetInput.Comment" @oninput="HandleCommentChanged" class="form-control" placeholder="Enter comments here"></textarea>
+                    </div>
+                </div>
+
+            </FormContent>
+        </GenericForm>
+
+        @* A modal to display a confirmation message after validation dataset creation that redirects to the Validation Dataset page
+        on close *@
+        <GenericModal ModalElementId="@validationDatasetConfirmationModalId" @ref="validationDatasetConfirmationModalRef"
+                      OnClose="@HandleModalClose" Title="Confirmation">
+            <BodyContent>
+                New validation dataset created successfully
+            </BodyContent>
+        </GenericModal>
+
+        <GenericModal ModalElementId="@errorModalId" @ref="errorModalRef" Title="Error">
+            <BodyContent>
+                @_errorMessage
+            </BodyContent>
+        </GenericModal>
+
+    </div>
+</AuthorizeView>
+
+@code {
+    // Timer to handle debouncing
+    private Timer _debounceTimer;
+
+    // Debounce delay in milliseconds
+    private readonly int _debounceMilliseconds = 300;
+
+    // True if any FileUpload component is currently uploading a file
+    private Boolean _fileUploading;
+
+    [SupplyParameterFromForm]
+    private ValidationDatasetInputModel NewValidationDatasetInput { get; set; } = new();
+
+    private readonly List<BreadcrumbSegment> _breadcrumbSegments = new()
+    {
+        new BreadcrumbSegment { Name = "Validation Datasets", Uri = "/validationdata", IsCurrentPage = false },
+        new BreadcrumbSegment { Name = "New", Uri = "/newvalidationdataset", IsCurrentPage = true }
+    };
+
+    // Error message to display on the error modal
+    private string? _errorMessage;
+
+    private readonly string validationDatasetConfirmationModalId = "confirmationModal";
+    private readonly string errorModalId = "errorModal";
+
+    private GenericModal? validationDatasetConfirmationModalRef;
+    private GenericModal? errorModalRef;
+
+    private bool _enableSubmitButton;
+
+    private readonly string[] allowedFileTypes = { "gpkg" };
+    private readonly int maxFileSizeInMb = 100;
+
+    private string? _fileValidationMessage;
+    private int _selectedBlindValidationFileId;
+    private int? _selectedPlausibilityValidationFileId;
+
+    private Dictionary<int, string> _productLayers = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        _productLayers = await ProductLayerService.GetProductLayerNameAndIdsNotAttachedToDataset();
+    }
+
+    private void OnProductLayerSelected(ChangeEventArgs e)
+    {
+        NewValidationDatasetInput.ProductLayerId = Convert.ToInt32(e.Value);
+        UpdateSubmitButtonState();
+    }
+
+    private void HandleBlindValidationFileSelected(UploadedFile uploadedFile)
+    {
+        // Ignore file with an ID of 0 as this just represents the default, empty file uploader
+        if (uploadedFile.FileId != 0)
+        {
+            _selectedBlindValidationFileId = uploadedFile.FileId;
+            UpdateSubmitButtonState();
+        }
+    }
+
+    private void HandlePlausibilityFileSelected(UploadedFile uploadedFile)
+    {
+        // Ignore file with an ID of 0 as this just represents the default, empty file uploader
+        if (uploadedFile.FileId != 0)
+        {
+            _selectedPlausibilityValidationFileId = uploadedFile.FileId;
+            UpdateSubmitButtonState();
+        }
+    }
+
+    /// <summary>
+    /// Handles the event when any FileUpload component's uploading state changes.
+    /// Updates the `_fileUploading` state and checks whether to update the submit button state.
+    /// </summary>
+    /// <param name="isUploading">The current uploading status of the FileUpload component.</param>
+    private void HandleUploadingChanged(bool isUploading)
+    {
+        _fileUploading = isUploading;
+        UpdateSubmitButtonState();
+    }
+
+    private void UpdateSubmitButtonState()
+    {
+        _enableSubmitButton = NewValidationDatasetInput.ProductLayerId != 0
+                              && _selectedBlindValidationFileId != 0
+                              && !string.IsNullOrWhiteSpace(NewValidationDatasetInput.ValueColumn)
+                              && !string.IsNullOrWhiteSpace(NewValidationDatasetInput.Comment)
+                              && (_fileUploading == false);
+    }
+
+    private void HandleValueColumnChanged(ChangeEventArgs e)
+    {
+        if (_debounceTimer != null)
+        {
+            _debounceTimer.Dispose();
+        }
+
+        _debounceTimer = new Timer(DebounceTimerValueColumnCallback, e.Value.ToString(), _debounceMilliseconds, Timeout.Infinite);
+    }
+
+    /// <summary>
+    /// Callback method for the debounce timer.
+    /// </summary>
+    private void DebounceTimerValueColumnCallback(object state)
+    {
+        InvokeAsync(() =>
+        {
+            NewValidationDatasetInput.ValueColumn = state.ToString();
+            UpdateSubmitButtonState();
+            StateHasChanged();
+        });
+    }
+
+    private void HandleCommentChanged(ChangeEventArgs e)
+    {
+        if (_debounceTimer != null)
+        {
+            _debounceTimer.Dispose();
+        }
+
+        _debounceTimer = new Timer(DebounceTimerCommentCallback, e.Value.ToString(), _debounceMilliseconds, Timeout.Infinite);
+    }
+
+    /// <summary>
+    /// Callback method for the debounce timer.
+    /// </summary>
+    private void DebounceTimerCommentCallback(object state)
+    {
+        InvokeAsync(() =>
+        {
+            NewValidationDatasetInput.Comment = state.ToString();
+            UpdateSubmitButtonState();
+            StateHasChanged();
+        });
+    }
+
+    private async Task CreateNewValidationDataset(ValidationDatasetInputModel inputModel)
+    {
+        // If a plausibility file (optional) is added and then removed the file ID will be set to 0
+        // Given we don't want to use a file ID of 0, set the file ID back to NULL
+        if (_selectedPlausibilityValidationFileId == 0)
+        {
+            _selectedPlausibilityValidationFileId = null;
+        }
+
+        try
+        {
+            // Create ValidationDataset object from validated input model
+            var validationDataset = new ValidationDatasetInputModel
+                {
+                    ProductLayerId = inputModel.ProductLayerId,
+                    ValueColumn = inputModel.ValueColumn,
+                    BlindValidationVseFileId = _selectedBlindValidationFileId,
+                    PlausibilityValidationVseFileId = _selectedPlausibilityValidationFileId,
+                    Comment = inputModel.Comment
+                };
+
+            await ValidationDatasetService.CreateValidationDataset(validationDataset);
+
+            await validationDatasetConfirmationModalRef.ShowModalAsync();
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Redirect to the main Validation Dataset page
+    /// </summary>
+    private void CancelNewValidationDataset()
+    {
+        NavigationManager.NavigateTo("/validationdata");
+    }
+
+    /// <summary>
+    /// To be used to reset the form.
+    /// </summary>
+    private void ResetNewValidationDatasetForm()
+    {
+        NewValidationDatasetInput = new ValidationDatasetInputModel();
+        UpdateSubmitButtonState();
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Redirect back to the main boundary dataset page when the confirmation modal is closed
+    /// </summary>
+    private void HandleModalClose()
+    {
+        NavigationManager.NavigateTo("/validationdata");
+    }
+
+}

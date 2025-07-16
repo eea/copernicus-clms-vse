@@ -1,0 +1,537 @@
+﻿@page "/newproductlayer"
+@using EEA.CLMS.VSE.Core.Extensions
+@using EEA.CLMS.VSE.Core.Models
+@using EEA.CLMS.VSE.Core.ServiceData
+@using EEA.CLMS.VSE.Core.Services
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using EEA.CLMS.VSE.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+@using EEA.CLMS.VSE.Core
+@using System.ComponentModel.DataAnnotations;
+
+@rendermode InteractiveServer
+
+@inject NavigationManager NavigationManager
+@inject IProductLayerService ProductLayerService
+@inject IBoundaryDatasetService BoundaryDatasetService
+
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Create New Product Layer</PageTitle>
+
+<AuthorizeView>
+<Breadcrumb Segments="_breadcrumbSegments"/>
+
+<div class="container mt-5 mx-0">
+<GenericForm TModel="ProductLayerInputModel" Model="NewProductLayerInput" OnValidSubmit="@CreateNewProductLayerConfiguration" OnReset="@ResetNewProductLayerForm" OnCancel="@CancelNewProductLayer" SubmitButtonText="Create new product layer" EnableSubmitButton="@EnableSubmitButton">
+<FormContent>
+
+<div class="row mb-3">
+    <div class="col-md-3">
+        <label for="productLayerName" class="form-label">Product Layer Name <span class="text-danger">*</span></label>
+    </div>
+    <div class="col-md-9">
+        <InputSelect id="productLayerName"
+                     @bind-Value="NewProductLayerInput.DisplayName"
+                     class="form-select">
+            <option value="" disabled selected>-- Select Product Layer --</option> <!-- Placeholder option -->
+            <option value="Built Up (IBU)">Built Up (IBU)</option>
+            <option value="Built Up Change (IBUC)">Built Up Change (IBUC)</option>
+            <option value="CLC Status">CLC Status</option>
+            <option value="CLCplus BB Raster">CLCplus BB Raster</option>
+            <option value="CLC Change">CLC Change</option>
+            <option value="Coastal Zones Change">Coastal Zones Change</option>
+            <option value="Coastal Zones Status">Coastal Zones Status</option>
+            <option value="Cover Crops (CC)">Cover Crops (CC)</option>
+            <option value="Crop Diversity and Diversification (CDD)">Crop Diversity and Diversification (CDD)</option>
+            <option value="Crop Types (CT)">Crop Types (CT)</option>
+            <option value="Dominant Leaf Type (DLT)">Dominant Leaf Type (DLT)</option>
+            <option value="Dominant Leaf Type Change (DLTC)">Dominant Leaf Type Change (DLTC)</option>
+            <option value="EU Hydro CLMS reference">EU Hydro CLMS reference</option>
+            <option value="EU Hydro water management">EU Hydro water management</option>
+            <option value="Fallow Land (FL)">Fallow Land (FL)</option>
+            <option value="Forest Type (FTY)">Forest Type (FTY)</option>
+            <option value="Grassland (GRA)">Grassland (GRA)</option>
+            <option value="Grassland Change (GRAC)">Grassland Change (GRAC)</option>
+            <option value="Grassland Mowing Dates (GRAMD)">Grassland Mowing Dates (GRAMD)</option>
+            <option value="Grassland Mowing Events (GRAME)">Grassland Mowing Events (GRAME)</option>
+            <option value="Harvest and Bare Soil (HBS)">Harvest and Bare Soil (HBS)</option>
+            <option value="Imperviousness Change (IMC)">Imperviousness Change (IMC)</option>
+            <option value="Imperviousness Density (IMD)">Imperviousness Density (IMD)</option>
+            <option value="N2K Change">N2K Change</option>
+            <option value="N2K Status">N2K Status</option>
+            <option value="PBSR Change">PBSR Change</option>
+            <option value="Permanent Bare Soil and Rock (PBSR)">Permanent Bare Soil and Rock (PBSR)</option>
+            <option value="Riparian Zones Change">Riparian Zones Change</option>
+            <option value="Riparian Zones Status">Riparian Zones Status</option>
+            <option value="Small Landscape Features (SLF)">Small Landscape Features (SLF)</option>
+            <option value="Small Woody Features (SWF)">Small Woody Features (SWF)</option>
+            <option value="SWF/SLF Change">SWF/SLF Change</option>
+            <option value="Tree Cover Change Mask (TCCM)">Tree Cover Change Mask (TCCM)</option>
+            <option value="Tree Cover Density (TCD)">Tree Cover Density (TCD)</option>
+            <option value="Urban Atlas Change">Urban Atlas Change</option>
+            <option value="Urban Atlas Status">Urban Atlas Status</option>
+            <option value="Building Block Height Model (BBHM)">Building Block Height Model (BBHM)</option>
+        </InputSelect>
+        <small class="form-text text-muted">Choose which product layer is being configured for validation</small>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-md-3">
+        <label for="AssociatedProduct" class="form-label">Associated Product</label>
+    </div>
+    <div class="col-md-9">
+        <InputSelect id="AssociatedProduct"
+                     @bind-Value="NewProductLayerInput.AssociatedProduct"
+                     class="form-select">
+            <option value="" disabled selected>-- Select Associated Product --</option> <!-- Placeholder option -->
+            <option value="CLC Plus BackBone (CLCplusBB)">CLC Plus BackBone (CLCplusBB)</option>
+            <option value="CORINE Land Cover Traditional (CLC)">CORINE Land Cover Traditional (CLC)</option>
+            <option value="Coastal Zone (CZ)">Coastal Zone (CZ)</option>
+            <option value="EU Hydro 2.0">EU Hydro 2.0</option>
+            <option value="Non-vegetated Land Cover Characteristics (HRL NVLCC)">Non-vegetated Land Cover Characteristics (HRL NVLCC)</option>
+            <option value="Riparian Zone (RZ)">Riparian Zone (RZ)</option>
+            <option value="Small Landscape Features (SLF)">Small Landscape Features (SLF)</option>
+            <option value="Urban Atlas (UA)">Urban Atlas (UA)</option>
+            <option value="Vegetated Land Cover Characteristics (HRL VLCC)">Vegetated Land Cover Characteristics (HRL VLCC)</option>
+        </InputSelect>
+        <small class="form-text text-muted">Choose which product this product layer relates to</small>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-md-3">
+        <label for="AssociatedProductSuite" class="form-label">Associated Product Suite</label>
+    </div>
+    <div class="col-md-9">
+        <InputSelect id="AssociatedProductSuite"
+                     @bind-Value="NewProductLayerInput.AssociatedProductSuite"
+                     class="form-select">
+            <option value="" disabled selected>-- Select Associated Product Suite --</option> <!-- Placeholder option -->
+            <option>HRL</option>
+            <option>CORINE Land Cover</option>
+            <option>Local Component</option>
+            <option>Reference Data</option>
+        </InputSelect>
+        <small class="form-text text-muted">Choose which product suite this product layer relates to</small>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-md-3">
+        <label for="estimatorMethod" class="form-label">Estimator Method <span class="text-danger">*</span></label>
+    </div>
+    <div class="col-md-9">
+        <InputSelect id="estimatorMethod" @bind-Value="NewProductLayerInput.EstimatorMethod" class="form-select">
+            <option value="" disabled selected>-- Select Estimator Method --</option>
+            <option value="@EstimatorMethod.StratifiedEstimator" disabled>Stratified Estimator</option>
+            <option value="@EstimatorMethod.RatioEstimatorWithIndicatorFunction">Ratio Estimator with Indicator Function</option>
+        </InputSelect>
+        <small class="form-text text-muted">Choose which estimator method to use for validation</small>
+        <ValidationMessage For="@(() => NewProductLayerInput.EstimatorMethod)" />
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-md-3">
+                        <label for="productLayerType" class="form-label">Product Layer Type<span class="text-danger">*</span></label>
+    </div>
+    <div class="col-md-9">
+        <InputSelect id="productLayerType" @bind-Value="NewProductLayerInput.ProductLayerType" class="form-select">
+            <option value="" disabled selected>-- Select Product Layer Type --</option> <!-- Placeholder option -->
+            @foreach (ProductLayerType productLayerType in Enum.GetValues(typeof(ProductLayerType)))
+            {
+                <option value="@productLayerType">@(productLayerType.GetDescription())</option>
+            }
+        </InputSelect>
+        <small class="form-text text-muted">Choose between the available product layer types</small>
+        <ValidationMessage For="() => NewProductLayerInput.ProductLayerType" class="text-danger"/>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-md-3">
+        <label for="productLayerType" class="form-label">Related Boundary<span class="text-danger">*</span></label>
+    </div>
+    <div class="col-md-9">
+        <InputSelect id="productLayerType" @bind-Value="NewProductLayerInput.BoundaryId" class="form-select">
+            <option value="" disabled selected>-- Select Boundary --</option> <!-- Placeholder option -->
+            @foreach (var boundary in _availableBoundaries)
+            {
+                <option value="@boundary.Id">@boundary.DisplayName</option>
+            }
+        </InputSelect>
+        <small class="form-text text-muted">Choose between the available boundaries</small>
+        <ValidationMessage For="() => NewProductLayerInput.BoundaryId" class="text-danger"/>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-md-3">
+        <label for="startYear" class="form-label">Start Year<span class="text-danger">*</span></label>
+    </div>
+    <div class="col-md-9">
+        <InputNumber id="startYear" @bind-Value="NewProductLayerInput.StartYear" class="form-control"
+                     placeholder="Start Year"
+                     Min="2000" Max="@DateTime.UtcNow.Year"/>
+        <small class="form-text text-muted">Enter the start year</small>
+        <ValidationMessage For="() => NewProductLayerInput.StartYear" class="text-danger"/>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-md-3">
+        <label for="endYear" class="form-label">End Year</label>
+    </div>
+    <div class="col-md-9">
+        <InputNumber id="endYear" @bind-Value="NewProductLayerInput.EndYear" class="form-control"
+                     placeholder="End Year (optional)"
+                     Min="2000" Max="@DateTime.UtcNow.Year"/>
+        <small class="form-text text-muted">Enter the end year if applicable</small>
+        <ValidationMessage For="() => NewProductLayerInput.EndYear" class="text-danger"/>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-md-3">
+        <label for="versionRevision" class="form-label">Version and Revision<span class="text-danger">*</span></label>
+    </div>
+    <div class="col-md-9">
+        <InputText id="versionRevision" @bind-Value="NewProductLayerInput.ProductLayerVersionAndRevision" class="form-control" placeholder="Enter version and revision (e.g. v01_r03)"/>
+        <ValidationMessage For="() => NewProductLayerInput.ProductLayerVersionAndRevision" class="text-danger"/>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-md-3">
+        <label for="IsUsingInternalVseService" class="form-label">Product Layer Data Source</label>
+    </div>
+    <div class="col-md-9">
+        @* Don't directly bind to the input model because we want to assign our own callback method *@
+        <InputSelect id="IsUsingInternalVseService" class="form-select" @bind-Value="IsUsingInternalVseService" TValue="bool">
+            <option value="true">VSE S3 Service</option>
+            <option value="false">S3 Compatible Bucket</option>
+        </InputSelect>
+        <small class="form-text text-muted">Choose whether to use the VSE S3 Service or an S3 Compatible Bucket</small>
+        <ValidationMessage For="() => NewProductLayerInput.IsUsingInternalVseService" class="text-danger"/>
+    </div>
+</div>
+
+@if (NewProductLayerInput.IsUsingInternalVseService)
+{
+    <div class="row mb-3">
+        <div class="col-md-3">
+            <label for="internalProductLayerDataset" class="form-label">Product Layer Dataset<span class="text-danger">*</span></label>
+        </div>
+        <div class="col-md-9">
+            @* Get the possible options/dataset names from ProductLayer service *@
+                <InputSelect id="internalProductLayerDataset" @bind-Value="NewProductLayerInput.ProductLayerDatasetPath" class="form-select">
+
+                <option value="" disabled selected>-- Select Dataset --</option> <!-- Placeholder option -->
+
+                @foreach (string productLayerDataset in _internalProductLayerDatasets)
+                {
+                    <option>@productLayerDataset</option>
+                }
+            </InputSelect>
+            <small class="form-text text-muted">Choose a dataset from the internal VSE storage</small>
+            <ValidationMessage For="() => NewProductLayerInput.ProductLayerDatasetPath" class="text-danger" />
+        </div>
+    </div>
+}
+else
+{
+    <div class="row mb-3">
+        <div class="col-md-3">
+            <label for="ExternalFileEndpoint" class="form-label">S3 Endpoint</label>
+        </div>
+        <div class="col-md-9">
+            <InputText id="ExternalFileEndpoint" @bind-Value="NewProductLayerInput.ExternalFileEndpoint" @oninput="UpdateSubmitButtonState" class="form-control" autocomplete="off" placeholder="s3://sub.domain.org"/>
+            <small class="form-text text-muted">Provide a valid S3 endpoint URI e.g. https://s3.eu-central-1.amazonaws.com</small>
+            <ValidationMessage For="() => NewProductLayerInput.ExternalFileEndpoint" class="text-danger"/>
+        </div>
+    </div>
+
+    <div class="row mb-3">
+        <div class="col-md-3">
+            <label for="bucketName" class="form-label">Bucket Name</label>
+        </div>
+        <div class="col-md-9">
+            <InputText id="bucketName" @bind-Value="NewProductLayerInput.ExternalBucketName" @oninput="UpdateSubmitButtonState" class="form-control" autocomplete="off" placeholder="Bucket Name"/>
+            <small class="form-text text-muted">Provide the name of a valid S3 bucket</small>
+            <ValidationMessage For="() => NewProductLayerInput.ExternalBucketName" class="text-danger"/>
+        </div>
+    </div>
+
+    <div class="row mb-3">
+        <div class="col-md-3">
+            <label for="accessKeyId" class="form-label">Access Key ID</label>
+        </div>
+        <div class="col-md-9">
+            <InputText id="accessKeyId" @bind-Value="NewProductLayerInput.ExternalAccessKeyId" @oninput="UpdateSubmitButtonState" class="form-control" autocomplete="off" placeholder="s3_access_key"/>
+            <small class="form-text text-muted">Provide the S3 access key</small>
+            <ValidationMessage For="() => NewProductLayerInput.ExternalAccessKeyId" class="text-danger"/>
+        </div>
+    </div>
+
+    <div class="row mb-3">
+        <div class="col-md-3">
+            <label for="secret" class="form-label">Secret</label>
+        </div>
+        <div class="col-md-9">
+            <InputText id="secret" @bind-Value="NewProductLayerInput.ExternalSecret" @oninput="UpdateSubmitButtonState" class="form-control" type="password" autocomplete="off" placeholder="Secret"/>
+            <small class="form-text text-muted">Provide the S3 secret</small>
+            <ValidationMessage For="() => NewProductLayerInput.ExternalSecret" class="text-danger"/>
+        </div>
+    </div>
+
+    <div class="d-flex flex-column align-items-end mt-3">
+        <button id="testConnection" type="button" class="btn btn-outline-dark me-2 mb-2" @onclick="() => TestConnection(NewProductLayerInput)">Test Connection</button>
+        <small class="form-text text-muted">The S3 connection must be tested before selecting a product layer dataset and submitting</small>
+    </div>
+
+    <div class="row mb-3">
+        <div class="col-md-3">
+            <label for="externalProductLayerDataset" class="form-label">Product Layer Dataset</label>
+        </div>
+        <div class="col-md-9">
+            @* Get the possible options/dataset names from ProductLayer service *@
+            <InputSelect id="externalProductLayerDataset" @bind-Value="NewProductLayerInput.ProductLayerDatasetPath" class="form-select">
+
+                <option value="" disabled selected>-- Select Dataset --</option> <!-- Placeholder option -->
+
+                @foreach (string productLayerDataset in _externalProductLayerDatasets)
+                {
+                    <option>@productLayerDataset</option>
+                }
+            </InputSelect>
+            <small class="form-text text-muted">Choose a dataset from the external S3</small>
+                            <ValidationMessage For="() => NewProductLayerInput.ProductLayerDatasetPath" class="text-danger" />
+        </div>
+    </div>
+}
+
+<div class="row mb-3">
+    <div class="col-md-3">
+        <label for="IsProductLayerDataCompressed" class="form-label">Product Layer Dataset Compressed ZIP?</label>
+    </div>
+    <div class="checkbox col-md-9">
+        <InputCheckbox id="IsProductLayerDataCompressed" @bind-Value="NewProductLayerInput.IsProductLayerDataCompressed" class="darker-border-checkbox form-check-input" />
+    </div>
+</div>
+
+</FormContent>
+</GenericForm>
+
+@* A modal to display a confirmation message after product layer creation that redirects to the ProductLayers page on close *@
+<GenericModal ModalElementId="@productLayerConfirmationModalId" @ref="productLayerConfirmationModalRef" OnClose="@HandleModalClose" Title="Confirmation">
+    <BodyContent>
+        New product layer configuration created successfully
+    </BodyContent>
+</GenericModal>
+
+@* A modal to display a confirmation message after the external S3 connection is tested *@
+<GenericModal ModalElementId="@testConnectionModalId" @ref="testConnectionModalRef" Title="Test Connection Succeeded">
+    <BodyContent>
+        Connection to S3 endpoint succeeded
+    </BodyContent>
+</GenericModal>
+
+<GenericModal ModalElementId="@errorModalId" @ref="errorModalRef" Title="Error">
+    <BodyContent>
+        @_errorMessage
+    </BodyContent>
+</GenericModal>
+
+</div>
+</AuthorizeView>
+
+@code {
+
+    [SupplyParameterFromForm]
+    private ProductLayerInputModel NewProductLayerInput { get; set; } = new();
+
+    private readonly List<BreadcrumbSegment> _breadcrumbSegments = new()
+    {
+        new BreadcrumbSegment { Name = "Product Layers", Uri = "/productlayers", IsCurrentPage = false },
+        new BreadcrumbSegment { Name = "New", Uri = "/newproductlayer", IsCurrentPage = true }
+    };
+
+    // Error message to display on the error modal
+    private string? _errorMessage;
+
+    private readonly string productLayerConfirmationModalId = "confirmationModal";
+    private readonly string testConnectionModalId = "testConnectionModal";
+
+    private readonly string errorModalId = "errorModal";
+
+    private GenericModal? productLayerConfirmationModalRef;
+    private GenericModal? testConnectionModalRef;
+
+    private GenericModal? errorModalRef;
+
+    private string[] _internalProductLayerDatasets = [];
+    private string[] _externalProductLayerDatasets = [];
+    private BoundaryDatasetDisplay[] _availableBoundaries = [];
+
+    // The user must always enter a start year but an end year is optional
+    private int year;
+    private int? endYear;
+
+    /// Disable the submit button when the user is required to test the S3 connection
+    private bool EnableSubmitButton = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        _internalProductLayerDatasets = await ProductLayerService.GetAvailableInternalDatasets();
+        _availableBoundaries = await BoundaryDatasetService.GetDisplayBoundaryDatasets();
+    }
+
+    /// <summary>
+    /// Gets or sets the IsUsingInternalVseService property of the NewProductLayerInput model with a custom setter to handle
+    /// post-change logic.
+    /// Post-change we check the submit button enabled state given it depends on whether the internal or external S3 service is
+    /// selected
+    /// </summary>
+    private bool IsUsingInternalVseService
+    {
+        get => NewProductLayerInput.IsUsingInternalVseService;
+        set
+        {
+            if (NewProductLayerInput.IsUsingInternalVseService != value)
+            {
+                NewProductLayerInput.IsUsingInternalVseService = value;
+                UpdateSubmitButtonState();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Updates the submit button's enabled state based on the IsUsingInternalVseService value.
+    /// </summary>
+    private void UpdateSubmitButtonState()
+    {
+        // If using internal S3 service, no need to test the connection - enable the submit button
+        // Otherwise, disable the submit button until the external connection is tested
+        EnableSubmitButton = NewProductLayerInput.IsUsingInternalVseService;
+    }
+
+    private async Task CreateNewProductLayerConfiguration(ProductLayerInputModel inputModel)
+    {
+        try
+        {
+            // Perform checks
+            if (string.IsNullOrEmpty(inputModel.ProductLayerDatasetPath))
+            {
+                throw new ArgumentException("Product layer dataset name is required.");
+            }
+
+            if (inputModel.IsUsingInternalVseService)
+            {
+
+                if (!string.IsNullOrEmpty(inputModel.ExternalFileEndpoint) ||
+                    !string.IsNullOrEmpty(inputModel.ExternalBucketName) ||
+                    !string.IsNullOrEmpty(inputModel.ExternalAccessKeyId) ||
+                    !string.IsNullOrEmpty(inputModel.ExternalSecret))
+                {
+                    throw new ArgumentException("External S3 details should not be provided when using internal S3 storage.");
+                }
+            }
+            else
+            {
+                if (string.IsNullOrEmpty(inputModel.ExternalFileEndpoint) ||
+                    string.IsNullOrEmpty(inputModel.ExternalBucketName) ||
+                    string.IsNullOrEmpty(inputModel.ExternalAccessKeyId) ||
+                    string.IsNullOrEmpty(inputModel.ExternalSecret))
+                {
+                    throw new ArgumentException("All external S3 details must be provided for external storage.");
+                }
+            }
+
+            await ProductLayerService.CreateNewProductLayerConfiguration(inputModel);
+
+            await productLayerConfirmationModalRef.ShowModalAsync();
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Redirect to the main Product Layer page
+    /// </summary>
+    private void CancelNewProductLayer()
+    {
+        ResetNewProductLayerForm();
+        NavigationManager.NavigateTo("/productlayers");
+    }
+
+
+    /// <summary>
+    /// Reset the UserInputModel used by the create and edit user forms.
+    /// To be used to reset the form.
+    /// </summary>
+    private void ResetNewProductLayerForm()
+    {
+        NewProductLayerInput = new ProductLayerInputModel();
+        year = 0;
+        endYear = null;
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Redirect back to the main product layer page when the confirmation modal is closed
+    /// </summary>
+    private void HandleModalClose()
+    {
+        NavigationManager.NavigateTo("/productlayers");
+    }
+
+    /// <summary>
+    /// Test the connection to provided s3 storage
+    /// </summary>
+    private async Task TestConnection(ProductLayerInputModel productLayerDetails)
+    {
+        try
+        {
+            _externalProductLayerDatasets = await ProductLayerService.GetAvailableExternalDatasets(new S3ConnectionDetails
+            {
+                ServiceUrl = productLayerDetails.ExternalFileEndpoint,
+                BucketName = productLayerDetails.ExternalBucketName,
+                AccessKey = productLayerDetails.ExternalAccessKeyId,
+                SecretKey = productLayerDetails.ExternalSecret
+            });
+
+            // If there are no product layers, throw an error
+            if (_externalProductLayerDatasets.Length == 0)
+            {
+                throw new ArgumentException("Unable to connect to S3 or locate any product layer datasets, verify details or upload product layer datasets");
+            }
+
+            await testConnectionModalRef.ShowModalAsync();
+
+            // Enable the submit button now the connection has been tested successfully
+            EnableSubmitButton = true;
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+}

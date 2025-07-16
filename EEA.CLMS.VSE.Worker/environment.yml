@@ -1,0 +1,17 @@
+name: clms_vse
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - celery=5.3
+  - cloudpathlib-s3
+  - fiona=1.10
+  - logzero
+  - gdal
+  - geopandas=0.14
+  - numpy=2.0  # specified version because of issue with shapely, https://github.com/shapely/shapely/issues/2098
+  - plottable
+  - psycopg2
+  - python=3.12
+  - rasterstats
+  - s3fs

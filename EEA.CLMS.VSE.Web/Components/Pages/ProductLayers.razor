@@ -1,0 +1,245 @@
+﻿@page "/productlayers"
+@using EEA.CLMS.VSE.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+@using EEA.CLMS.VSE.Core.ServiceData
+@using EEA.CLMS.VSE.Core.Services
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using EEA.CLMS.VSE.Core
+
+@rendermode InteractiveServer
+
+@inject NavigationManager NavigationManager
+@inject IProductLayerService ProductLayerService
+
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Product Layers</PageTitle>
+
+<AuthorizeView>
+    <Breadcrumb Segments="_breadcrumbSegments"/>
+
+    <TextBox text="@InfoText"/>
+
+    <button id="createNewButton" class="btn btn-primary my-3" @onclick="@(() => NavigationManager.NavigateTo("/newproductlayer"))">Create New Product Layer</button>
+
+    @if (dataIsReady)
+    {
+        <GenericTable TItem="ProductLayerDisplay"
+                      TableElementId="@tableId"
+                      Items="@_displayProductLayers"
+                      DisplayHeadersLookup="@displayHeadersLookup"
+                      OnActionRequested="@HandleActionRequest"
+                      SortColumnIndex=0
+                      CurrentPage="@currentPage"
+                      PageSize="@pageSize"
+                      TotalItems="@totalItems"
+                      PaginationEnabled="true"
+                      OnPageChanged="@LoadPageData"/>
+
+        <GenericModal ModalElementId=@deleteProductLayerModalId          @ref="deleteProductLayerModalRef" Title="Delete Product Layer">
+            <BodyContent>
+                Are you sure you want to delete the product layer configuration?
+            </BodyContent>
+            <FooterContent>
+                <button class="btn btn-danger" @onclick="DeleteProductLayer">Delete Product Layer</button>
+            </FooterContent>
+        </GenericModal>
+
+        @* A modal to display a confirmation message e.g. after product layer creation or deletion *@
+        <GenericModal ModalElementId=@confirmationModalId          @ref="confirmationModalRef" Title="Confirmation">
+            <BodyContent>
+                @_confirmationMessage
+            </BodyContent>
+        </GenericModal>
+
+        <GenericModal ModalElementId=@errorModalId          @ref="errorModalRef" Title="Error">
+            <BodyContent>
+                @_errorMessage
+            </BodyContent>
+        </GenericModal>
+    }
+    else
+    {
+        <p>Loading data, please wait...</p>
+    }
+
+</AuthorizeView>
+
+
+@code {
+
+    private readonly string tableId = "productLayerTable";
+
+    private readonly string deleteProductLayerModalId = "deleteProductLayerModal";
+
+    private readonly string confirmationModalId = "confirmationModal";
+
+    private readonly string errorModalId = "errorModal";
+
+    private GenericModal? deleteProductLayerModalRef;
+
+    private GenericModal? confirmationModalRef;
+
+    private GenericModal? errorModalRef;
+
+    // Error message to display on the error modal
+    private string? _errorMessage;
+
+    // Message to display on the confirmation modal
+    private string? _confirmationMessage;
+
+    private ProductLayerDisplay[] _displayProductLayers = Array.Empty<ProductLayerDisplay>();
+
+    // Paginated table variables
+    private int currentPage = 1;
+    private readonly int pageSize = 10;
+
+    private int totalItems;
+
+    // Subtracting pageSize by 1 ensures we round up to the next whole number if there is a remainder
+    private int totalPages => (totalItems + pageSize - 1) / pageSize;
+
+    private readonly string InfoText =
+        "<p><strong>Product layers:</strong></p>" +
+        "<ul>" +
+            "<li>Define product metadata, including the type of product layer and related boundary</li>" +
+            "<li>Establish a link to internal or external S3 storage to facilitate the creation of validation datasets against these products</li>" +
+        "</ul>" +
+        "<p class=\"mb-0\">By editing a product layer, an administrator can enable or disable validation steps.</p>";
+
+    private readonly List<BreadcrumbSegment> _breadcrumbSegments = new()
+    {
+        new BreadcrumbSegment { Name = "Product Layers", Uri = "/productlayers", IsCurrentPage = true }
+    };
+
+    // Stores whether the ProductLayer data is ready to display
+    private bool dataIsReady;
+
+    private readonly List<GenericTableColumn> displayHeadersLookup = new()
+    {
+        new GenericTableColumn { PropertyName = "DisplayName", DisplayName = "Product Layer", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "ProductLayerType", DisplayName = "Layer Type", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "NumEnabledAutomaticValidationSteps", DisplayName = "Enabled Automatic Validation Steps", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "NumEnabledManualValidationSteps", DisplayName = "Enabled Manual Validation Steps", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "Actions", DisplayName = "Actions", ColumnType = GenericTableColumnType.Actions }
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        await LoadPageData(currentPage);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        dataIsReady = true;
+    }
+
+    private async Task LoadPageData(int pageNumber)
+    {
+        var result = await ProductLayerService.GetPaginatedDisplayProductLayers(pageNumber, pageSize);
+        _displayProductLayers = result.Items.ToArray();
+        totalItems = result.TotalItems;
+        currentPage = result.CurrentPage;
+
+        dataIsReady = true;
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Requests an action to be performed on the specified product layer. Depending on the action type,
+    /// it either opens the 'edit product layer' form or prompts for product layer deletion confirmation.
+    /// </summary>
+    /// <param name="productLayer">The product layer associated with the request.</param>
+    /// <param name="actionType">The action to initiate.</param>
+    private async Task HandleActionRequest((ProductLayerDisplay productLayer, ActionType actionType) actionDetails)
+    {
+        var productLayer = actionDetails.productLayer;
+        var actionType = actionDetails.actionType;
+
+        int productLayerId = productLayer.Id;
+
+        switch (actionType)
+        {
+            case ActionType.Edit:
+                // Show the edit ProductLayer modal
+                await RedirectToEditPage(productLayerId);
+                break;
+            case ActionType.Delete:
+                // Show the confirm delete ProductLayer modal
+                await ConfirmDelete(productLayerId);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Redirects to the edit ProductLayer page for the specified product layer.
+    /// </summary>
+    /// <param name="productLayerId">The ID of the ProductLayer to be edited.</param>
+    private async Task RedirectToEditPage(int productLayerId)
+    {
+        // Provide the productLayerId to the edit page via URL parameter
+        NavigationManager.NavigateTo($"/editproductlayer/{productLayerId}");
+    }
+
+    /// <summary>
+    /// Opens the 'confirm product layer deletion' modal for the specified product layer.
+    /// </summary>
+    /// <param name="productLayerId">The ID of the product layer to be deleted.</param>
+    private async Task ConfirmDelete(int productLayerId)
+    {
+        if (deleteProductLayerModalRef != null)
+        {
+            // Store the product layer ID to delete within the modal which will allow the delete product layer method to know which product layer to delete
+            await deleteProductLayerModalRef.ShowModalAsync(productLayerId.ToString());
+        }
+    }
+
+    /// <summary>
+    /// Make a service call to delete a product layer based on the stored product layer ID within the deleteProductLayerModalRef.
+    /// </summary>
+    private async Task DeleteProductLayer()
+    {
+        try
+        {
+            // Get the TemporaryId from the deleteProductLayerModalRef
+            string? productLayerIdToDelete = deleteProductLayerModalRef?.TemporaryId;
+
+            // Check if the provided id is null or empty
+            if (string.IsNullOrEmpty(productLayerIdToDelete))
+            {
+                throw new ArgumentException("Product Layer ID cannot be null or empty");
+            }
+
+            // Call the ProductLayerService to delete the product layer
+            await ProductLayerService.DeleteProductLayerConfiguration(int.Parse(productLayerIdToDelete));
+
+            // Refresh the product layers array so that the product layers table updates once we rerender
+            await LoadPageData(currentPage);
+
+            // Close the 'delete product layer' modal after deleting the product layer
+            if (deleteProductLayerModalRef != null)
+            {
+                await deleteProductLayerModalRef.HideModalAsync();
+            }
+
+            if (confirmationModalRef != null)
+            {
+                _confirmationMessage = "Product Layer configuration deleted successfully.";
+                await confirmationModalRef.ShowModalAsync();
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+}

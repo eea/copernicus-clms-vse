@@ -1,0 +1,349 @@
+﻿@page "/editproductlayer/{productLayerId:int}"
+@using EEA.CLMS.VSE.Core
+@using EEA.CLMS.VSE.Core.Extensions;
+@using EEA.CLMS.VSE.Core.Models
+@using EEA.CLMS.VSE.Core.ServiceData
+@using EEA.CLMS.VSE.Core.Services
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using EEA.CLMS.VSE.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+
+@rendermode InteractiveServer
+
+@inject NavigationManager NavigationManager
+@inject IProductLayerService ProductLayerService
+
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Edit Product Layer</PageTitle>
+
+<AuthorizeView>
+    <Breadcrumb Segments="_breadcrumbSegments"/>
+
+    <GenericForm TModel="ProductLayerEditModel" Model="EditProductLayerInput" OnValidSubmit="@EditProductLayerConfiguration" OnReset="@ResetEditProductLayerForm" OnCancel="@CancelEditProductLayer" SubmitButtonText="Update Configuration" EnableSubmitButton="@EnableSubmitButton">
+        <FormContent>
+            <div class="mt-4">
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="productLayerName" class="form-label">Product Layer Name</label>
+                    </div>
+                    <div class="col-md-9">
+                        <InputText id="productLayerName" @bind-Value="EditProductLayerInput.DisplayName" @oninput="OnInputChange" class="form-control" autocomplete="off" placeholder="Product Layer Name"/>
+                        <ValidationMessage For="() => EditProductLayerInput.DisplayName" class="text-danger"/>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="productLayerType" class="form-label">Product Layer Type</label>
+                    </div>
+                    <div class="col-md-9">
+                        @* No need to bind the input to the model as we only want to display the existing value as text, disallowing the user to edit it *@
+                        <input type="text" id="productLayerType" value="@EditProductLayerInput.ProductLayerTypeDisplay" class="form-control light-background" disabled readonly/>
+                        <ValidationMessage For="() => EditProductLayerInput.ProductLayerType" class="text-danger"/>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="estimatorMethod" class="form-label">Estimator Method</label>
+                    </div>
+                    <div class="col-md-9">
+                        @* No need to bind the input to the model as we only want to display the existing value as text, disallowing the user to edit it *@
+                        <input type="text" id="estimatorMethod" value="@EditProductLayerInput.EstimatorMethod.GetDescription()" class="form-control light-background" disabled readonly />
+                        <ValidationMessage For="() => EditProductLayerInput.EstimatorMethod" class="text-danger" />
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="productLayerType" class="form-label">Product Layer Data Source</label>
+                    </div>
+                    <div class="col-md-9">
+                        @* No need to bind the input to the model as we only want to display the existing value as text, disallowing the user to edit it *@
+                        <input type="text" id="s3Service" value="@EditProductLayerInput.S3ServiceDisplay" class="form-control light-background" disabled readonly/>
+                        <ValidationMessage For="() => EditProductLayerInput.IsUsingInternalVseService" class="text-danger"/>
+                    </div>
+                </div>
+
+                <GenericTable TItem="ProductLayerValidationStepConfigurationDisplay"
+                              TableElementId="@tableId"
+                              Items="@_stepConfigurations"
+                              DisplayHeadersLookup="@displayHeadersLookup"
+                              SortColumnIndex="0"
+                              OnCheckboxChanged="@OnCheckboxChanged"/>
+            </div>
+        </FormContent>
+    </GenericForm>
+
+    @* A modal to display a confirmation message after product layer edit that redirects to the Product Layers page on close *@
+    <GenericModal ModalElementId="@productLayerConfirmationModalId" @ref="productLayerConfirmationModalRef" OnClose="@HandleModalClose" Title="Confirmation">
+        <BodyContent>
+            Product layer edited successfully
+        </BodyContent>
+    </GenericModal>
+
+    <GenericModal ModalElementId="@errorModalId" @ref="errorModalRef" Title="Error">
+        <BodyContent>
+            @_errorMessage
+        </BodyContent>
+    </GenericModal>
+
+</AuthorizeView>
+
+@code {
+
+    // Timer to handle debouncing
+    private Timer _debounceTimer;
+
+    // Debounce delay in milliseconds
+    private readonly int _debounceMilliseconds = 300;
+
+    [SupplyParameterFromForm]
+    private ProductLayerEditModel EditProductLayerInput { get; set; } = new();
+
+    // This will store the default state of the input model, allowing the state to be reverted
+    private ProductLayerEditModel InitialProductLayerInput { get; set; } = new();
+
+    private readonly string tableId = "stepsTable";
+    private readonly string productLayerConfirmationModalId = "confirmationModal";
+    private readonly string errorModalId = "errorModal";
+
+    private GenericModal? productLayerConfirmationModalRef;
+    private GenericModal? errorModalRef;
+
+    // Error message to display on the error modal
+    private string? _errorMessage;
+
+    private ProductLayerValidationStepConfigurationDisplay[] _stepConfigurations = Array.Empty<ProductLayerValidationStepConfigurationDisplay>();
+    private ProductLayerValidationStepConfigurationDisplay[] _initialStepConfigurations = Array.Empty<ProductLayerValidationStepConfigurationDisplay>();
+
+    private List<BreadcrumbSegment> _breadcrumbSegments = new();
+
+    private ProductLayerDisplay _productLayer;
+
+    private readonly List<GenericTableColumn> displayHeadersLookup = new()
+    {
+        new GenericTableColumn { PropertyName = "Name", DisplayName = "Step name", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "Description", DisplayName = "Description", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "Type", DisplayName = "Step Type", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "IsEnabled", DisplayName = "Enabled", ColumnType = GenericTableColumnType.Checkbox, FieldDisabledPropertyName = "PreventDisable" }
+    };
+
+    /// Disable the submit button when preset/current product layer options are set
+    private bool EnableSubmitButton = true;
+
+    [Parameter]
+    public int productLayerId { get; set; }
+
+    [Parameter]
+    public string productLayerName { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+
+        // Get Product Layer information
+        _productLayer = await ProductLayerService.GetProductLayerById(productLayerId);
+        productLayerName = _productLayer.DisplayName;
+        _stepConfigurations = await ProductLayerService.GetStepConfigurationsForProductLayer(productLayerId);
+
+        // Initialise the breadcrumb once we have the product layer name
+        _breadcrumbSegments = new List<BreadcrumbSegment>
+        {
+            new() { Name = "Product Layers", Uri = "/productlayers", IsCurrentPage = false },
+            new() { Name = productLayerName, Uri = $"{productLayerName}", IsCurrentPage = true }
+        };
+
+        // Initialise the form model with the existing product layer information
+        EditProductLayerInput = new ProductLayerEditModel
+        {
+            Id = _productLayer.Id,
+            DisplayName = _productLayer.DisplayName,
+            ProductLayerType = _productLayer.ProductLayerType,
+            IsUsingInternalVseService = _productLayer.IsUsingInternalVseService,
+            ValidationStepConfigurations = _stepConfigurations,
+            EstimatorMethod = _productLayer.EstimatorMethod
+        };
+
+        // Store the initial state
+        InitialProductLayerInput = DeepCopyProductLayerEditModel(EditProductLayerInput);
+        _initialStepConfigurations = InitialProductLayerInput.ValidationStepConfigurations;
+
+        // Initialise the submit button state
+        UpdateSubmitButtonState();
+    }
+
+    private ProductLayerEditModel DeepCopyProductLayerEditModel(ProductLayerEditModel source)
+    {
+        // Carry out a deep copy so that ValidationStepConfigurations doesn't reference the same object
+        return new ProductLayerEditModel
+        {
+            Id = source.Id,
+            DisplayName = source.DisplayName,
+            ProductLayerType = source.ProductLayerType,
+            IsUsingInternalVseService = source.IsUsingInternalVseService,
+            ValidationStepConfigurations = source.ValidationStepConfigurations
+                .Select(x => new ProductLayerValidationStepConfigurationDisplay
+                {
+                    StepId = x.StepId,
+                    Name = x.Name,
+                    Description = x.Description,
+                    Type = x.Type,
+                    IsEnabled = x.IsEnabled
+                }).ToArray()
+        };
+    }
+
+    private async Task EditProductLayerConfiguration(ProductLayerEditModel editModel)
+    {
+        try
+        {
+            // Ensure the form model is updated with the latest checkbox state
+            EditProductLayerInput.ValidationStepConfigurations = _stepConfigurations;
+
+            // Directly use editModel properties
+            await ProductLayerService.UpdateProductLayerConfiguration(editModel.Id, editModel.DisplayName, editModel.ValidationStepConfigurations);
+
+            await productLayerConfirmationModalRef.ShowModalAsync();
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Redirect to the main ProductLayer page
+    /// </summary>
+    private void CancelEditProductLayer()
+    {
+        ResetEditProductLayerForm();
+        NavigationManager.NavigateTo("/productlayers");
+    }
+
+
+    /// <summary>
+    /// Reset the UserEditModel
+    /// </summary>
+    private void ResetEditProductLayerForm()
+    {
+        EditProductLayerInput = DeepCopyProductLayerEditModel(InitialProductLayerInput);
+        _stepConfigurations = EditProductLayerInput.ValidationStepConfigurations;
+        UpdateSubmitButtonState();
+    }
+
+    private async Task OnCheckboxChanged((ProductLayerValidationStepConfigurationDisplay Item, bool IsChecked) change)
+    {
+        // Update the IsEnabled property directly on the item in the callback
+        if (change.Item != null && !change.Item.PreventDisable)
+        {
+            change.Item.IsEnabled = change.IsChecked;
+        }
+        UpdateSubmitButtonState();
+    }
+
+    /// <summary>
+    /// Redirect back to the main product layer page when the confirmation modal is closed
+    /// </summary>
+    private void HandleModalClose()
+    {
+        NavigationManager.NavigateTo("/productlayers");
+    }
+
+    private bool AreEditableFieldsEqual(ProductLayerEditModel model1, ProductLayerEditModel model2)
+    {
+        if (model1.DisplayName != model2.DisplayName)
+        {
+            return false;
+        }
+
+        return AreStepConfigurationsEqual(model1.ValidationStepConfigurations, model2.ValidationStepConfigurations);
+    }
+
+    private bool AreStepConfigurationsEqual(ProductLayerValidationStepConfigurationDisplay[] configs1, ProductLayerValidationStepConfigurationDisplay[] configs2)
+    {
+        for (int i = 0; i < configs1.Length; i++)
+        {
+            if (configs1[i].IsEnabled != configs2[i].IsEnabled)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool AreNonEditableFieldsUnchanged(ProductLayerEditModel model1, ProductLayerEditModel model2)
+    {
+        if (model1.Id != model2.Id ||
+            model1.ProductLayerType != model2.ProductLayerType ||
+            model1.IsUsingInternalVseService != model2.IsUsingInternalVseService)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private void ValidateUnchangedNonEditableFields()
+    {
+        if (!AreNonEditableFieldsUnchanged(EditProductLayerInput, InitialProductLayerInput))
+        {
+            throw new InvalidOperationException("Non-editable fields have been changed.");
+        }
+    }
+
+    private bool AreModelsEqual(ProductLayerEditModel model1, ProductLayerEditModel model2)
+    {
+        // The ProductLayerValidationStepConfiguration overrides the Equals method that is used by SequenceEqual
+        return model1.DisplayName == model2.DisplayName &&
+               model1.ValidationStepConfigurations.SequenceEqual(model2.ValidationStepConfigurations);
+    }
+
+    /// <summary>
+    /// Handles the input change event for the product layer name field with debouncing.
+    /// Disposes of the previous timer if it exists and creates a new one to delay
+    /// the execution of updating the DisplayName property and calling UpdateSubmitButtonState().
+    /// This ensures that rapid typing does not trigger excessive updates and re-renders.
+    /// </summary>
+    private void OnInputChange(ChangeEventArgs e)
+    {
+        if (_debounceTimer != null)
+        {
+            _debounceTimer.Dispose();
+        }
+
+        _debounceTimer = new Timer(DebounceTimerCallback, e.Value.ToString(), _debounceMilliseconds, Timeout.Infinite);
+    }
+
+    /// <summary>
+    /// Callback method for the debounce timer.
+    /// Updates the input model's DisplayName property and triggers UI update.
+    /// </summary>
+    private void DebounceTimerCallback(object state)
+    {
+        InvokeAsync(() =>
+        {
+            EditProductLayerInput.DisplayName = state.ToString();
+            UpdateSubmitButtonState();
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Enable the submit button when an edit to the configuration has been made, else disable it
+    /// </summary>
+    private void UpdateSubmitButtonState()
+    {
+        ValidateUnchangedNonEditableFields();
+        EnableSubmitButton = !AreEditableFieldsEqual(EditProductLayerInput, InitialProductLayerInput);
+    }
+
+}

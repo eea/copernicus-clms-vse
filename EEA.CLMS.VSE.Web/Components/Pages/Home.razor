@@ -1,0 +1,246 @@
+﻿@page "/"
+@using EEA.CLMS.VSE.Core.Services.FileServices
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using EEA.CLMS.VSE.Web.Components.Shared
+@using EEA.CLMS.VSE.Core
+@using EEA.CLMS.VSE.Core.ServiceData
+@using EEA.CLMS.VSE.Core.Services
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.StaticFiles
+@rendermode InteractiveServer
+
+@inject IJSRuntime JS
+@inject IActivityService ActivityService
+@inject IValidationJobService JobService
+@inject IFileDownloaderService FileDownloaderService
+
+@attribute [Authorize(Roles = "User, Admin")]
+
+<PageTitle>Home</PageTitle>
+
+<AuthorizeView>
+    <TextBox text="@InfoText" />
+
+    @if (dataIsReady)
+    {
+        <div class="row mt-4">
+            <div class="col-md-6">
+                <h2>My Jobs</h2>
+                <GenericTable TItem="JobDisplayForHomePage"
+                              TableElementId="@jobTableId"
+                              Items="@_display_jobs"
+                              DisplayHeadersLookup="@jobDisplayHeadersLookup"
+                              CurrentPage="@currentJobPage"
+                              PageSize="@pageSize"
+                              TotalItems="@totalJobItems"
+                              PaginationEnabled="true"
+                              OnPageChanged="@LoadJobData"
+                              DatatableOptions="@_scrollableDatatableOptions" />
+            </div>
+            <div class="col-md-6">
+                <h2>Recent Activity</h2>
+                <GenericTable TItem="ActivityDisplay"
+                              TableElementId="@recentActivityTableId"
+                              Items="@_display_activities"
+                              DisplayHeadersLookup="@activityDisplayHeadersLookup"
+                              CurrentPage="@currentActivityPage"
+                              PageSize="@pageSize"
+                              TotalItems="@totalActivityItems"
+                              PaginationEnabled="true"
+                              OnPageChanged="@LoadActivityData"
+                              DatatableOptions="@_scrollableDatatableOptions"
+                              OnActionRequested="@HandleActionRequest" />
+            </div>
+        </div>
+    }
+    else
+    {
+        <p>Loading data, please wait...</p>
+    }
+
+
+    <!-- Error modal -->
+    <GenericModal ModalElementId="@errorModalId" @ref="errorModalRef" Title="Error">
+        <BodyContent>
+            @_errorMessage
+        </BodyContent>
+    </GenericModal>
+</AuthorizeView>
+
+
+@code
+{
+    // private string myJobsTableId = "myJobsTable";
+
+    private readonly string recentActivityTableId = "recentActivityTable";
+    private readonly string jobTableId = "jobTable";
+
+    private bool dataIsReady;
+
+
+    // Paginated table variables
+    private int currentActivityPage = 1;
+    private int currentJobPage = 1;
+    private readonly int pageSize = 10;
+
+    private int totalActivityItems;
+    private int totalJobItems;
+
+    private readonly string errorModalId = "errorModal";
+    private GenericModal? errorModalRef;
+    // Error message to display on the error modal
+    private string? _errorMessage;
+
+    // Temporary Activity just to test the home page table
+    protected class Activity
+    {
+        public string Name { get; set; }
+        public DateTime CompletionDate { get; set; }
+    }
+
+    private ActivityDisplay[] _display_activities = Array.Empty<ActivityDisplay>();
+    private JobDisplayForHomePage[] _display_jobs = Array.Empty<JobDisplayForHomePage>();
+
+    private List<GenericTableColumn> jobDisplayHeadersLookup = new List<GenericTableColumn>
+    {
+        new GenericTableColumn { PropertyName = "Job", ColumnType = GenericTableColumnType.Link},
+        new GenericTableColumn { PropertyName = "Status", ColumnType = GenericTableColumnType.Text },
+    };
+
+    private readonly List<GenericTableColumn> activityDisplayHeadersLookup = new()
+    {
+        new GenericTableColumn { PropertyName = "DisplayActivityTextWithHyperlink", ColumnType = GenericTableColumnType.Link },
+        new GenericTableColumn { PropertyName = "DisplayCreatedAt", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "Actions", ColumnType = GenericTableColumnType.Actions }
+    };
+
+    private readonly string InfoText =
+        "<p><strong>Welcome to the Copernicus Land Monitoring Service (CLMS) Validation System Environment (VSE)</strong></p>" +
+        "<p>Please find your latest jobs and activities below.</p>" +
+        "<p>If you are new to the VSE, to create a job, you will need in this order:</p>" +
+        "<ul>" +
+            "<li>A boundary dataset</li>" +
+            "<li>A product layer</li>" +
+            "<li>A validation dataset with blind and plausibility (optional) data</li>" +
+        "</ul>" +
+        "<p class=\"mb-0\">Each of these have their dedicated tab for creation, editing (administrator only) or viewing.</p>";
+
+    /// <summary>
+    /// Datatable options to add a scroll bar
+    /// </summary>
+    private readonly object _scrollableDatatableOptions = new
+    {
+        scrollY = "300px",
+        scrollCollapse = true
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+
+        await LoadActivityData(currentActivityPage);
+        await LoadJobData(currentJobPage);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Only display the table after the UI has finished updating
+            dataIsReady = true;
+
+            StateHasChanged();
+
+            // Initialise the DataTables after the DOM has been fully rendered
+
+            // await JS.InvokeVoidAsync("initialiseDatatable", new object[] { myJobsTableId, false });
+
+            //TODO The activity dates will need to be converted to relative date phrases
+        }
+    }
+
+    private async Task LoadActivityData(int pageNumber)
+    {
+        var result = await ActivityService.GetPaginatedActivities(pageNumber, pageSize);
+        _display_activities = result.Items.ToArray();
+        totalActivityItems = result.TotalItems;
+        currentActivityPage = result.CurrentPage;
+        dataIsReady = true;
+
+        StateHasChanged();
+    }
+
+    private async Task LoadJobData(int pageNumber)
+    {
+        var result = await JobService.GetDisplayValidationJobsForCurrentUser(pageNumber, pageSize);
+        _display_jobs = result.Items.ToArray();
+        totalJobItems = result.TotalItems;
+        currentJobPage = result.CurrentPage;
+        dataIsReady = true;
+
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Requests an action to be performed on the specified activity.
+    /// </summary>
+    /// <param name="activityDisplay">The activity associated with the request.</param>
+    /// <param name="actionType">The action to initiate.</param>
+    private async Task HandleActionRequest((ActivityDisplay activityDisplay, ActionType actionType) actionDetails)
+    {
+        var activity = actionDetails.activityDisplay;
+        var actionType = actionDetails.actionType;
+
+        if (actionType == ActionType.Download)
+        {
+            FileDisplay file = await ActivityService.GetFileDisplayForActivity(activity.Id);
+            await DownloadFileOnDemand(file.VseFileId, file.DisplayName, file.FileType);
+        }
+        else
+        {
+            throw new InvalidOperationException($"Unexpected action type: {actionType}");
+        }
+    }
+
+    /// <summary>
+    /// Fetches the file stream for a given file on-demand then downloads the file.
+    /// </summary>
+    /// <param name="vseFileId">The ID of the file to download.</param>
+    /// <param name="displayName">The file  name of the downloaded file.</param>
+    /// <param name="fileType">The type of the file (e.g. CSV)</param>
+    /// <returns>A Task representing the asynchronous operation.</returns>
+    private async Task DownloadFileOnDemand(int vseFileId, string displayName, FileType fileType)
+    {
+        try
+        {
+            var fileStream = await FileDownloaderService.GetFileByFileId(vseFileId);
+            await DownloadFileAsync(fileStream, displayName, fileType);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Failed to download file.";
+            await errorModalRef.ShowModalAsync();
+        }
+    }
+
+    /// <summary>
+    /// Downloads a file from the provided file stream.
+    /// Uses JavaScript interop to create a download link for the file on the user's browser and starts the download.
+    /// </summary>
+    /// <param name="fileStream">The file stream containing the file data.</param>
+    /// <param name="fileName">The name that the file will be saved as on the user's computer.</param>
+    /// <param name="fileType">The file type.</param>
+    /// <returns></returns>
+    private async Task DownloadFileAsync(Stream fileStream, string fileName, FileType fileType)
+    {
+        // Clone the stream into a MemoryStream to avoid the original being prematurely disposed
+        using var memoryStream = new MemoryStream();
+        await fileStream.CopyToAsync(memoryStream);
+        memoryStream.Position = 0; // Reset position to the beginning for reading
+
+        var streamRef = new DotNetStreamReference(stream: memoryStream);
+        new FileExtensionContentTypeProvider().TryGetContentType(fileName, out var mimeType);
+
+        await JS.InvokeVoidAsync("DownloadFile", fileName, streamRef, mimeType);
+    }
+}

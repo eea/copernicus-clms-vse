@@ -1,0 +1,582 @@
+﻿@page "/users"
+@using EEA.CLMS.VSE.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+@using EEA.CLMS.VSE.Core.ServiceData
+@using EEA.CLMS.VSE.Core.Services
+@using EEA.CLMS.VSE.Core.Models
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using EEA.CLMS.VSE.Core
+@using EEA.CLMS.VSE.Core.CustomExceptions
+@rendermode InteractiveServer
+
+
+@inject IUserService UserService
+@inject IJSRuntime JS
+
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>User Management</PageTitle>
+
+<AuthorizeView>
+    <Authorized>
+        <Breadcrumb Segments="_breadcrumbSegments" />
+
+        @if (dataIsReady)
+        {
+            <button id="InviteNewUser" class="btn btn-primary my-3" @onclick="ShowCreateUserModal">Invite New User</button>
+
+            <GenericModal ModalElementId=@createUserModalId     @ref="createUserModalRef" Title="Create New User">
+                <BodyContent>
+                    @* Create new user form *@
+                    <GenericForm TModel="UserInputModel" Model="NewUserInput" OnValidSubmit="@CreateNewUser" SubmitButtonText="Create new user">
+                        <FormContent>
+
+                            <div class="mb-3">
+                                <label for="email" class="form-label">Email Address</label>
+                                <InputText id="email" @bind-Value="NewUserInput.Email" class="form-control" autocomplete="off" placeholder="Email address"/>
+                                <ValidationMessage For="() => NewUserInput.Email" class="text-danger"/>
+                            </div>
+
+                            <div class="mb-3">
+                                <label for="name" class="form-label">Name</label>
+                                <InputText id="name" @bind-Value="NewUserInput.Name" class="form-control" autocomplete="off" placeholder="Name" />
+                                <ValidationMessage For="() => NewUserInput.Name" class="text-danger" />
+                            </div>
+
+                            <div class="mb-3">
+                                <label for="userType" class="form-label">User Type</label>
+                                <InputSelect id="userType" @bind-Value="NewUserInput.UserType" class="form-select">
+                                    <option value="" disabled selected>-- Select User Type --</option> <!-- Placeholder option -->
+                                    @foreach (ApplicationUserType userType in Enum.GetValues(typeof(ApplicationUserType)))
+                                    {
+                                        @* InvitedUsers and InvitedAdministrators are implicit based on last login date rather than an explicitly set type, so don't add these to the option list *@
+                                        @if (userType != ApplicationUserType.InvitedUser && userType != ApplicationUserType.InvitedAdministrator)
+                                        {
+                                            <option value="@userType">@userType</option>
+                                        }
+                                    }
+                                </InputSelect>
+                                <ValidationMessage For="() => NewUserInput.UserType" class="text-danger"/>
+                            </div>
+
+                        </FormContent>
+                    </GenericForm>
+                </BodyContent>
+            </GenericModal>
+
+            <GenericModal ModalElementId=@editUserModalId     @ref="editUserModalRef" Title="Edit User">
+                <BodyContent>
+                    @* The UserInputModel currently works for both the create and edit user forms *@
+                    <GenericForm TModel="UserInputModel" Model="EditUserInput" OnValidSubmit="@EditUser" SubmitButtonText="Edit user">
+                        <FormContent>
+                            <div class="mb-3">
+                                <label for="email" class="form-label">Email Address</label>
+                                <InputText id="email" @bind-Value="EditUserInput.Email" class="form-control" autocomplete="off" placeholder="Email address"/>
+                                <ValidationMessage For="() => EditUserInput.Email" class="text-danger"/>
+                            </div>
+
+                            <div class="mb-3">
+                                <label for="name" class="form-label">Name</label>
+                                <InputText id="name" @bind-Value="EditUserInput.Name" class="form-control" autocomplete="off" placeholder="Name" />
+                                <ValidationMessage For="() => EditUserInput.Name" class="text-danger" />
+                            </div>
+
+                            <div class="mb-3">
+                                <label for="userType" class="form-label">User Type</label>
+                                <InputSelect id="userType" @bind-Value="EditUserInput.UserType" class="form-select">
+                                    <option value="" disabled selected>-- Select User Type --</option> <!-- Placeholder option -->
+                                    @foreach (ApplicationUserType userType in Enum.GetValues(typeof(ApplicationUserType)))
+                                    {
+                                        @* InvitedUsers and InvitedAdministrators are implicit based on last login date rather than an explicitly set type, so don't add these to the option list *@
+                                        @if (userType != ApplicationUserType.InvitedUser && userType != ApplicationUserType.InvitedAdministrator)
+                                        {
+                                            <option value="@userType">@userType</option>
+                                        }
+                                    }
+                                </InputSelect>
+                                <ValidationMessage For="() => EditUserInput.UserType" class="text-danger"/>
+                            </div>
+                        </FormContent>
+                    </GenericForm>
+                </BodyContent>
+            </GenericModal>
+
+            <GenericModal ModalElementId=@deleteUserModalId     @ref="deleteUserModalRef" Title="Delete User">
+                <BodyContent>
+                    Are you sure you want to delete the user?
+                </BodyContent>
+                <FooterContent>
+                    <button class="btn btn-danger" @onclick="DeleteUser">Delete User</button>
+                </FooterContent>
+            </GenericModal>
+
+            <GenericModal ModalElementId=@reactivateUserModalId     @ref="reactivateUserModalRef" Title="Reactivate User">
+                <BodyContent>
+                    <p>This user already exists in the database as a deactivated/deleted user. Would you like to reactivate the user?</p>
+                    <p>Please note that the user type will not be updated as part of the reactivation process. You will need to edit the user again to change the user type if necessary.</p>
+                </BodyContent>
+                <FooterContent>
+                    <button class="btn btn-danger" @onclick="ReactivateUser">Reactivate User</button>
+                </FooterContent>
+            </GenericModal>
+
+            @* A modal to display a confirmation message e.g. after user creation or deletion *@
+            <GenericModal ModalElementId=@confirmationModalId     @ref="confirmationModalRef" Title="Confirmation">
+                <BodyContent>
+                    @_confirmationMessage
+                </BodyContent>
+            </GenericModal>
+
+            <GenericModal ModalElementId=@errorModalId     @ref="errorModalRef" Title="Error">
+                <BodyContent>
+                    @_errorMessage
+                </BodyContent>
+            </GenericModal>
+
+            <GenericTable TItem="ApplicationUser"
+                          TableElementId="@tableId"
+                          Items="@_applicationUsers"
+                          DisplayHeadersLookup="@displayHeadersLookup"
+                          OnActionRequested="@HandleActionRequest"
+                          SortColumnIndex=0/>
+        }
+        else
+        {
+            <p>Loading data, please wait...</p>
+        }
+    </Authorized>
+    <NotAuthorized>
+        You do not have access to this page.
+    </NotAuthorized>
+</AuthorizeView>
+
+@code
+{
+    private readonly string tableId = "userTable";
+
+    private readonly string createUserModalId = "createUserModal";
+
+    private readonly string editUserModalId = "editUserModal";
+
+    private readonly string deleteUserModalId = "deleteUserModal";
+
+    private readonly string reactivateUserModalId = "reactivateUserModal";
+
+    private readonly string confirmationModalId = "confirmationModal";
+
+    private readonly string errorModalId = "errorModal";
+
+    private GenericModal? createUserModalRef;
+
+    private GenericModal? editUserModalRef;
+
+    private GenericModal? deleteUserModalRef;
+
+    private GenericModal? reactivateUserModalRef;
+
+    private GenericModal? confirmationModalRef;
+
+    private GenericModal? errorModalRef;
+
+    private readonly List<BreadcrumbSegment> _breadcrumbSegments = new()
+    {
+        new BreadcrumbSegment { Name = "Users", Uri = "/users", IsCurrentPage = true }
+    };
+
+    private ApplicationUser[] _applicationUsers = Array.Empty<ApplicationUser>();
+
+    // Set to false when the user table rows need to be rendered/rerendered
+    // For instance, rerendering the "days ago" strings for the last login dates
+    private bool _renderedUsers;
+
+    // Error message to display on the error modal
+    private string? _errorMessage;
+
+    // Message to display on the confirmation modal
+    private string? _confirmationMessage;
+
+    [SupplyParameterFromForm]
+    private UserInputModel NewUserInput { get; set; } = new();
+
+    [SupplyParameterFromForm]
+    private UserInputModel EditUserInput { get; set; } = new();
+
+    // Stores whether the user data is ready to display
+    private bool dataIsReady;
+
+    private readonly List<GenericTableColumn> displayHeadersLookup = new()
+    {
+        new GenericTableColumn { PropertyName = "Username", DisplayName = "Username", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "Name", DisplayName = "Name", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "ApplicationUserType", DisplayName = "Role", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "DisplayLastLogin", DisplayName = "Last Login", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "Actions", DisplayName = "Actions", ColumnType = GenericTableColumnType.Actions }
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        _applicationUsers = await UserService.GetAllApplicationUsers();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_renderedUsers && _applicationUsers.Length != 0)
+        {
+            var updateTasks = new List<Task>();
+
+            foreach (var applicationUser in _applicationUsers)
+            {
+                // Convert the last login datetime into a human-readable format
+                var lastLoginDate = applicationUser.LastLogin;
+
+                if (lastLoginDate != null)
+                {
+                    // Create a task for each applicationUser update
+                    var task = Task.Run(async () =>
+                    {
+                        // Format the date string into a relative time phrase e.g. "3 days ago"
+                        string formattedDate = await JS.InvokeAsync<string>(
+                            "formatRelativeDateTime",
+                            new object[] { lastLoginDate }
+                        );
+
+                        applicationUser.DisplayLastLogin = formattedDate;
+                    });
+
+                    updateTasks.Add(task);
+                }
+                else
+                {
+                    // Set a fallback value if DisplayLastLogin is null
+                    applicationUser.DisplayLastLogin = "n/a";
+                }
+            }
+
+            // Wait for all tasks to complete before updating the UI
+            await Task.WhenAll(updateTasks);
+
+            dataIsReady = true;
+            _renderedUsers = true;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>
+    /// Shows the 'create user' modal.
+    /// </summary>
+    private async Task ShowCreateUserModal()
+    {
+        if (createUserModalRef != null)
+        {
+            // We want to reset the form content when the modal is reopened
+            ResetUserForm();
+            await createUserModalRef.ShowModalAsync();
+        }
+    }
+
+    /// <summary>
+    /// Requests an action to be performed on the specified user. Depending on the action type,
+    /// it either opens the 'edit user' form or prompts for user deletion confirmation.
+    /// </summary>
+    /// <param name="user">The user associated with the request.</param>
+    /// <param name="actionType">The action to initiate.</param>
+    private async Task HandleActionRequest((ApplicationUser user, ActionType actionType) actionDetails)
+    {
+        var user = actionDetails.user;
+        var actionType = actionDetails.actionType;
+
+        switch (actionType)
+        {
+            case ActionType.Edit:
+                await ShowEditUserModal(user);
+                break;
+            case ActionType.Delete:
+                await ConfirmDelete(user.Id);
+                break;
+            case ActionType.ResendInvite:
+                await ResendInvitation(user.Id);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Opens the 'edit user' modal for the specified user.
+    /// </summary>
+    /// <param name="user">The user to be edited.</param>
+    private async Task ShowEditUserModal(ApplicationUser user)
+    {
+        if (editUserModalRef != null)
+        {
+            // Prepopulate the form with the current user details
+            // Set the UserType as User if the user is an InvitedUser, or Administrator if InvitedAdministrator
+            ApplicationUserType displayUserType;
+
+            if (user.ApplicationUserType == ApplicationUserType.InvitedUser)
+            {
+                displayUserType = ApplicationUserType.User;
+            }
+            else if (user.ApplicationUserType == ApplicationUserType.InvitedAdministrator)
+            {
+                displayUserType = ApplicationUserType.Administrator;
+            }
+            else
+            {
+                displayUserType = user.ApplicationUserType;
+            }
+
+            EditUserInput = new UserInputModel
+            {
+                // We store the email as the Username
+                Email = user.Username,
+                Name = user.Name,
+                UserType = displayUserType
+            };
+            await editUserModalRef.ShowModalAsync(user.Id);
+        }
+    }
+
+    /// <summary>
+    /// Opens the 'confirm user deletion' modal for the specified user.
+    /// </summary>
+    /// <param name="userId">The ID of the user to be deleted.</param>
+    private async Task ConfirmDelete(string userId)
+    {
+        if (deleteUserModalRef != null)
+        {
+            // Store the user ID to delete within the modal which will allow the delete user method to know which user to delete
+            await deleteUserModalRef.ShowModalAsync(userId);
+        }
+    }
+
+    /// <summary>
+    /// If the user is not yet activated, resend the "Welcome" email.
+    /// </summary>
+    /// <param name="userId">The ID of the suer to be invited.</param>
+    /// <returns></returns>
+    private async Task ResendInvitation(string userId)
+    {
+        var success = await UserService.ResendEmailInvitation(userId);
+        if (success)
+        {
+            _confirmationMessage = "Invitation sent.";
+            await confirmationModalRef.ShowModalAsync();
+        }
+    }
+
+    /// <summary>
+    /// Opens the 'confirm user reactivation' modal for the specified user.
+    /// </summary>
+    /// <param name="userId">The ID of the user to be reactivated.</param>
+    private async Task ConfirmReactivation(string userId)
+    {
+        if (reactivateUserModalRef != null)
+        {
+            // Store the user ID to reactivate within the modal which will allow the reactivate user method to know which user to reactivate
+            await reactivateUserModalRef.ShowModalAsync(userId);
+        }
+    }
+
+    private async Task CreateNewUser(UserInputModel model)
+    {
+        // Ensure UserType is not null
+        if (!model.UserType.HasValue)
+        {
+            throw new InvalidOperationException("User type must be provided.");
+        }
+
+        // Unpack the user properties from the model
+        string email = model.Email;
+        string name = model.Name;
+        var userType = model.UserType.Value; // Convert to non-nullable type
+
+        try
+        {
+            // Create the user using the unpacked properties
+            await UserService.CreateUser(email, name, userType);
+
+            // Refresh the users array so that the users table updates once we rerender
+            _applicationUsers = await UserService.GetAllApplicationUsers();
+
+            // Close the 'create user' modal after creating the user then display the confirmation modal
+            if (createUserModalRef != null)
+            {
+                await createUserModalRef.HideModalAsync();
+            }
+
+            if (confirmationModalRef != null)
+            {
+                _confirmationMessage = "New user created successfully.";
+                await confirmationModalRef.ShowModalAsync();
+                StateHasChanged();
+                _renderedUsers = false;
+            }
+        }
+        catch (UserIsDeactivatedException ex)
+        {
+            // If the exception is because the user already exists, check with the client if we want to reactivate/undelete the user
+            await ConfirmReactivation(ex.UserId);
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Make a service call to delete a user based on the stored user ID within the deleteUserModalRef.
+    /// </summary>
+    private async Task DeleteUser()
+    {
+        try
+        {
+            // Get the TemporaryId from the deleteUserModalRef
+            string? userIdToDelete = deleteUserModalRef?.TemporaryId;
+
+            // Check if the provided id is null or empty
+            if (string.IsNullOrEmpty(userIdToDelete))
+            {
+                throw new ArgumentException("User ID cannot be null or empty");
+            }
+
+            // Call the UserService to delete the user
+            await UserService.DeleteUser(userIdToDelete);
+
+            // Refresh the users array so that the users table updates once we rerender
+            _applicationUsers = await UserService.GetAllApplicationUsers();
+
+            // Close the 'delete user' modal after deleting the user
+            if (deleteUserModalRef != null)
+            {
+                await deleteUserModalRef.HideModalAsync();
+            }
+
+            if (confirmationModalRef != null)
+            {
+                _confirmationMessage = "User deleted successfully.";
+                await confirmationModalRef.ShowModalAsync();
+                StateHasChanged();
+                _renderedUsers = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Make a service call to reactivate/undelete a user based on the stored user ID within the reactivateUserModalRef.
+    /// </summary>
+    private async Task ReactivateUser()
+    {
+        try
+        {
+            // Get the TemporaryId from the reactivateUserModalRef
+            string? userIdToReactivate = reactivateUserModalRef?.TemporaryId;
+
+            // Check if the provided id is null or empty
+            if (string.IsNullOrEmpty(userIdToReactivate))
+            {
+                throw new ArgumentException("User ID cannot be null or empty");
+            }
+
+            // Call the UserService to reactivate the user
+            await UserService.ReactivateUser(userIdToReactivate);
+
+            // Refresh the users array so that the users table updates once we rerender
+            _applicationUsers = await UserService.GetAllApplicationUsers();
+
+            // Close the 'reactivate user' modal after reactivating the user
+            if (reactivateUserModalRef != null)
+            {
+                await reactivateUserModalRef.HideModalAsync();
+            }
+
+            if (confirmationModalRef != null)
+            {
+                _confirmationMessage = "User reactivated successfully.";
+                await createUserModalRef.HideModalAsync();
+                await confirmationModalRef.ShowModalAsync();
+                StateHasChanged();
+                _renderedUsers = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Make a service call to edit a user based on the stored user ID within the editUserModalRef.
+    /// </summary>
+    private async Task EditUser()
+    {
+        try
+        {
+            // Get the TemporaryId from the deleteUserModalRef
+            string? userIdToEdit = editUserModalRef?.TemporaryId;
+
+            // Validate the user
+            if (EditUserInput == null)
+            {
+                throw new InvalidOperationException("User details are not available.");
+            }
+
+            // Call the UserService to update the user
+            await UserService.UpdateUser(userIdToEdit, EditUserInput);
+
+            // Refresh the users array so that the users table updates once we rerender
+            _applicationUsers = await UserService.GetAllApplicationUsers();
+
+            // Close the 'edit user' modal after updating the user
+            await editUserModalRef.HideModalAsync();
+
+            // Show a confirmation modal
+            _confirmationMessage = "User updated successfully.";
+            await confirmationModalRef.ShowModalAsync();
+            StateHasChanged();
+            _renderedUsers = false;
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reset the UserInputModel used by the create and edit user forms.
+    /// To be used to reset the form.
+    /// </summary>
+    private void ResetUserForm()
+    {
+        NewUserInput = new UserInputModel();
+        StateHasChanged();
+        _renderedUsers = false;
+    }
+}

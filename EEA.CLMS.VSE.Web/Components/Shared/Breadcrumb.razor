@@ -1,0 +1,33 @@
+﻿@using EEA.CLMS.VSE.Core.Extensions
+@using EEA.CLMS.VSE.Web.Components.Entities
+@inject NavigationManager NavigationManager
+
+<nav aria-label="breadcrumb" class="mt-3">
+    <ol class="breadcrumb">
+        @foreach (var segment in Segments)
+        {
+            if (segment.IsCurrentPage)
+            {
+                <li class="breadcrumb-item active" aria-current="page">@segment.Name</li>
+            }
+            else
+            {
+                <li class="breadcrumb-item">
+                    <a id="@(segment.Name.ToElementId())BreadcrumbLink" @onclick="() => NavigateTo(segment.Uri)" class="cursor-pointer">@segment.Name</a>
+                </li>
+            }
+        }
+    </ol>
+</nav>
+
+@code {
+
+    [Parameter]
+    public List<BreadcrumbSegment> Segments { get; set; } = new();
+
+    private void NavigateTo(string uri)
+    {
+        NavigationManager.NavigateTo(uri);
+    }
+
+}

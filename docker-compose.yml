@@ -1,0 +1,199 @@
+######################################
+### For local development please   ###
+### add the below to HOSTS:        ###
+### 127.0.0.1 keycloak             ###
+######################################
+
+volumes:
+  postgres-data:
+    driver: local
+  rabbitmq_data:
+    driver: local
+  localstack_data:
+    driver: local
+  clms_vse_worker_versions_data:
+    driver: local
+
+networks:
+  clmsvse:
+    driver: bridge
+    name: clmsvse
+
+services:
+
+  localstacks3:
+    build:
+      context: EEA.CLMS.VSE.Localstack
+      dockerfile: Dockerfile
+    environment:
+      PERSISTENCE: 1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    ports:
+      - '4566:4566'
+    networks:
+      clmsvse:
+        aliases:
+          - s3.us-east-1.localstacks3
+          - internaldata.s3.us-east-1.localstacks3
+          - productlayers.s3.us-east-1.localstacks3
+          - datasets.s3.us-east-1.localstacks3
+          - externaldatasets.s3.us-east-1.localstacks3
+
+    volumes:
+      - localstack_data:/persisted-data
+
+  rabbitmq:
+    build:
+      context: EEA.CLMS.VSE.RabbitMQ
+      dockerfile: Dockerfile
+    ports:
+      - '5672:5672'
+      - '15672:15672'
+    volumes:
+      - 'rabbitmq_data:/var/lib/rabbitmq/mnesia/'
+    networks:
+      clmsvse:
+        aliases:
+          - rabbitmq.clmsvse.com
+
+  postgres:
+    build:
+      context: EEA.CLMS.VSE.Database/Docker
+      dockerfile: Dockerfile
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      clmsvse:
+        aliases:
+          - postgres.clmsvse.com
+    ports:
+      - "5433:5432"
+    environment:
+      PGPORT: 5432
+      POSTGRES_USER: jba
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${PROJECT_NAME}
+      PROJECT_NAME: ${PROJECT_NAME}
+      POSTGRES_INITDB_ARGS: '--encoding=UTF-8'
+    depends_on:
+      localstacks3:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  flyway:
+    image: flyway/flyway:10.8.1
+    command: -url=jdbc:postgresql://postgres:5432/${PROJECT_NAME} -schemas=public -user=${PROJECT_NAME} -password=${POSTGRES_PASSWORD} -placeholders.projectname=${PROJECT_NAME} migrate
+    volumes:
+      - ./EEA.CLMS.VSE.Database/migrations:/flyway/sql
+    networks:
+      clmsvse:
+        aliases:
+          - flyway.clmsvse.com
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0.2
+    command: [ "start-dev", "--http-port=8888", "--import-realm", "--verbose" ]
+    volumes:
+      - ./EEA.CLMS.VSE.Keycloak:/opt/keycloak/data/import # allows us to persist the local development Open ID Connect profile across local development envs
+    networks:
+      clmsvse:
+        aliases:
+          - keycloak.clmsvse.com
+    ports:
+      - "8888:8888"
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  smtp:
+    build:
+      context: EEA.CLMS.VSE.Smtp
+      dockerfile: Dockerfile
+    ports:
+      - "1025:1025"
+      - "1080:1080"
+
+  wfe:
+    build:
+      context: .
+      dockerfile: EEA.CLMS.VSE.Web/Dockerfile
+      args:
+        BUILD_CONFIGURATION: Debug # Just for local development, to aid debugging
+    networks:
+      clmsvse:
+        aliases:
+          - wfe.clmsvse.com
+    ports:
+      - "80:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development # Just for local development, allows for full stacktrace
+      ROOT_URI: ${ROOT_URI}
+      CONNECTION_STRING: ${DefaultConnection}
+      BROKER_CONNECTION_STRING: ${BROKER_CONNECTION_STRING}
+      AUTHENTICATION_ENABLE_LOCAL_LOGIN: true
+      AUTHENTICATION_OPENID_AUTHORITY: ${AUTHENTICATION_OPENID_AUTHORITY}
+      AUTHENTICATION_OPENID_LOGOUT_URL: ${AUTHENTICATION_OPENID_LOGOUT_URL}
+      AUTHENTICATION_OPENID_CLIENTID: ${AUTHENTICATION_OPENID_CLIENTID}
+      AUTHENTICATION_OPENID_CLIENTSECRET: ${AUTHENTICATION_OPENID_CLIENTSECRET}
+      AUTHENTICATION_MICROSOFT_CLIENTID: ${AUTHENTICATION_MICROSOFT_CLIENTID}
+      AUTHENTICATION_MICROSOFT_CLIENTSECRET: ${AUTHENTICATION_MICROSOFT_CLIENTSECRET}
+
+      MAILER_PORT: ${MAILER_PORT}
+      MAILER_HOST: ${MAILER_HOST}
+      MAILER_FROM: ${MAILER_FROM}
+      MAILER_USER: ${MAILER_USER}
+      MAILER_PASS: ${MAILER_PASS}
+
+      INTERNAL_PRODUCT_LAYER_S3_SERVICEURL: ${S3_SERVICEURL}
+      INTERNAL_PRODUCT_LAYER_S3_ACCESSKEY: ${S3_ACCESSKEY}
+      INTERNAL_PRODUCT_LAYER_S3_SECRETKEY: ${S3_SECRETKEY}
+      INTERNAL_PRODUCT_LAYER_S3_BUCKET: ${S3_INTERNALPRODUCTLAYERBUCKET}
+      INTERNAL_DATA_S3_SERVICEURL: ${S3_SERVICEURL}
+      INTERNAL_DATA_S3_ACCESSKEY: ${S3_ACCESSKEY}
+      INTERNAL_DATA_S3_SECRETKEY: ${S3_SECRETKEY}
+      INTERNAL_DATA_S3_BUCKET: ${S3_INTERNALDATABUCKET}
+
+    depends_on:
+      flyway:
+        condition: service_completed_successfully # we want flyway to have ran, but it doesn't need to be running
+
+  worker:
+    build:
+      context: .\EEA.CLMS.VSE.Worker
+      dockerfile: Dockerfile
+    depends_on:
+      flyway:
+        condition: service_completed_successfully # we want flyway to have ran, but it doesn't need to be running
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      clmsvse:
+        aliases:
+          - worker.clmsvse.com
+    volumes:
+      - clms_vse_worker_versions_data:${CLMS_VSE_WORKER_VERSIONS_DIR}
+    environment:
+      PGHOST: ${POSTGRES_HOST}
+      PGPORT: 5432
+      POSTGRES_USER: jba
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${PROJECT_NAME}
+      BROKER_CONNECTION_STRING: ${BROKER_CONNECTION_STRING}
+      CELERY_QUEUE_NAME: ${CELERY_QUEUE_NAME}
+      CLMS_VSE_WORKER_VERSIONS_DIR: ${CLMS_VSE_WORKER_VERSIONS_DIR}
+      AWS_ENDPOINT_URL: ${S3_SERVICEURL} # Renamed to be used by boto3
+      AWS_ACCESS_KEY_ID: ${S3_ACCESSKEY} # Renamed to be used by boto3
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRETKEY} # Renamed to be used by boto3
+      INTERNAL_DATA_S3_BUCKET: ${S3_INTERNALDATABUCKET}
+      INTERNAL_PRODUCT_LAYER_S3_BUCKET: ${S3_INTERNALPRODUCTLAYERBUCKET}
+      AWS_S3_ENDPOINT: s3.us-east-1.localstacks3:4566 # For GDAL to work with LocalStack
+      AWS_HTTPS: NO # For GDAL to work with LocalStack
+      AWS_VIRTUAL_HOSTING: FALSE # For GDAL to work with LocalStack

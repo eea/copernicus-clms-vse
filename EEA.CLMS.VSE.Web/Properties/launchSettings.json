@@ -1,0 +1,70 @@
+{
+  "$schema": "http://json.schemastore.org/launchsettings.json",
+  "iisSettings": {
+    "windowsAuthentication": false,
+    "anonymousAuthentication": true,
+    "iisExpress": {
+      "applicationUrl": "http://localhost:58987",
+      "sslPort": 44305
+    }
+  },
+  "profiles": {
+    "implementedServices": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "http://localhost:5138",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ROOT_URI": "http://localhost:5138",
+        "CONNECTION_STRING": "Server=localhost;Port=5433;Database=clmsvse;User Id=clmsvse;Password=localdev123!;Include Error Detail=true",
+        "AUTHENTICATION_OPENID_AUTHORITY": "http://keycloak:8888/realms/clmsvse",
+        "AUTHENTICATION_OPENID_LOGOUT_URL": "http://keycloak:8888/realms/clmsvse/protocol/openid-connect/logout?post_logout_redirect_uri=",
+        "AUTHENTICATION_OPENID_CLIENTID": "3a78d72f-cc89-478d-a924-462c85cce289",
+        "AUTHENTICATION_OPENID_CLIENTSECRET": "ypk5qT0c98rnuprH2tDmnPCWLsPkWHSV",
+        
+        "INTERNAL_PRODUCT_LAYER_S3_SERVICEURL": "http://s3.us-east-1.localhost.localstack.cloud:4566",
+        "INTERNAL_PRODUCT_LAYER_S3_ACCESSKEY": "test",
+        "INTERNAL_PRODUCT_LAYER_S3_SECRETKEY": "test",
+        "INTERNAL_PRODUCT_LAYER_S3_BUCKET": "internaldata",
+        "INTERNAL_DATA_S3_SERVICEURL": "http://s3.us-east-1.localhost.localstack.cloud:4566",
+        "INTERNAL_DATA_S3_ACCESSKEY": "test",
+        "INTERNAL_DATA_S3_SECRETKEY": "test",
+        "INTERNAL_DATA_S3_BUCKET": "externaldatasets",
+
+        "BROKER_CONNECTION_STRING": "amqp://guest:guest@localhost:5672/",
+        "MAILER_HOST": "localhost",
+        "MAILER_PORT": "1025",
+        "MAILER_USER": "test",
+        "MAILER_PASS": "test",
+        "MAILER_FROM": "mail@eea.jbahosting.com",
+        "AUTHENTICATION_ENABLE_LOCAL_LOGIN": "true"
+      }
+    },
+    "mockServices": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "http://localhost:5138",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ROOT_URI": "http://localhost:5138",
+        "CONNECTION_STRING": "Server=localhost;Port=5433;Database=clmsvse;User Id=clmsvse;Password=localdev123!;Include Error Detail=true",
+        "AUTHENTICATION_OPENID_AUTHORITY": "http://keycloak:8888/realms/clmsvse",
+        "AUTHENTICATION_OPENID_LOGOUT_URL": "http://keycloak:8888/realms/clmsvse/protocol/openid-connect/logout?post_logout_redirect_uri=",
+        "AUTHENTICATION_OPENID_CLIENTID": "3a78d72f-cc89-478d-a924-462c85cce289",
+        "AUTHENTICATION_OPENID_CLIENTSECRET": "ypk5qT0c98rnuprH2tDmnPCWLsPkWHSV",
+        "S3_SERVICEURL": "http://s3.us-east-1.localhost.localstack.cloud:4566",
+        "S3_ACCESSKEY": "test",
+        "S3_SECRETKEY": "test",
+        "S3_INTERNALDATABUCKET": "internaldata",
+        "BROKER_CONNECTION_STRING": "amqp://guest:guest@localhost:5672/",
+        "MAILER_HOST": "localhost",
+        "MAILER_PORT": "1025",
+        "MAILER_FROM": "mail@eea.jbahosting.com",
+        "MAILER_USER": "test",
+        "MAILER_PASS": "test"
+      }
+    }
+  }
+}

@@ -1,0 +1,93 @@
+﻿@using EEA.CLMS.VSE.Core
+@using EEA.CLMS.VSE.Core.CustomExceptions
+@using EEA.CLMS.VSE.Core.ServiceData
+@using EEA.CLMS.VSE.Core.Services.FileServices
+@using EEA.CLMS.VSE.Services.FileServices
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.StaticFiles
+@rendermode InteractiveServer
+
+@inject IJSRuntime JS
+@inject IFileDownloaderService FileDownloaderService
+@inject IFileService FileService
+
+<button id="DownloadMultipleFiles" class="btn btn-outline-secondary mx-2 btn-sm" @onclick="@(() => DownloadAllFilesAsZip())" type="button" disabled="@(!HasFilesToDownload)">
+    @ButtonText
+</button>
+
+<GenericModal ModalElementId=@errorModalId @ref="errorModalRef" Title="Error">
+    <BodyContent>
+        @_errorMessage
+    </BodyContent>
+</GenericModal>
+
+@code {
+
+    private readonly string errorModalId = "multiFileDownloadErrorModal";
+    private GenericModal? errorModalRef;
+    private string? _errorMessage;
+
+    [Parameter]
+    public List<int?>? FileIds { get; set; }
+
+    [Parameter]
+    public string ButtonText { get; set; } = "Download All Files";
+
+    [Parameter] 
+    public string ZipFileName { get; set; } = "Files";
+
+    private bool HasFilesToDownload => FileIds != null && FileIds.Any(id => id.HasValue);
+
+    private async Task DownloadAllFilesAsZip()
+    {
+        if (FileIds == null || !FileIds.Any(id => id.HasValue))
+        {
+            _errorMessage = "No files available to download.";
+            await errorModalRef.ShowModalAsync();
+            return;
+        }
+
+        try
+        {
+            using var zipMemoryStream = new MemoryStream();
+            using (var archive = new System.IO.Compression.ZipArchive(zipMemoryStream, System.IO.Compression.ZipArchiveMode.Create, true))
+            {
+                foreach (var fileId in FileIds)
+                {
+                    if (!fileId.HasValue) continue;
+
+                    try
+                    {
+                        FileDisplay file = await FileService.GetFileDisplayForFileId(fileId.Value);
+                        var fileStream = await FileDownloaderService.GetFileByFileId(file.VseFileId);
+                        var entry = archive.CreateEntry(file.DisplayName, System.IO.Compression.CompressionLevel.Optimal);
+                        using var entryStream = entry.Open();
+                        await fileStream.CopyToAsync(entryStream);
+                    }
+                    catch (Exception ex)
+                    {
+                        _errorMessage = "An error occurred while zipping files.";
+                        await errorModalRef.ShowModalAsync();
+                    }
+                }
+            }
+
+            // Reset the memory stream position to the beginning
+            zipMemoryStream.Position = 0;
+
+            // Create a timestamp for the ZIP file name
+            var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            var zipFileNameWithTimestamp = $"{ZipFileName}_{timestamp}.zip";
+
+            // Download the ZIP file
+            var streamRef = new DotNetStreamReference(stream: zipMemoryStream);
+            await JS.InvokeVoidAsync("DownloadFile", zipFileNameWithTimestamp, streamRef, "application/zip");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "An error occurred while downloading files.";
+            await errorModalRef.ShowModalAsync();
+        }
+    }
+}

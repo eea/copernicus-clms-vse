@@ -1,0 +1,27 @@
+@rendermode InteractiveServer
+@inject IJSRuntime JS
+
+<span id="@ElementId">@FormattedDate</span>
+
+@code {
+
+    [Parameter]
+    public DateTime? InputDate { get; set; }
+
+    private string FormattedDate { get; set; } = "";
+
+    private Guid ElementId { get; } = Guid.NewGuid();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // call the clientside JavaScript to format the date
+            FormattedDate = await JS.InvokeAsync<string>("formatRelativeDateTime", ElementId, InputDate);
+
+            // notifies the UI that we have changes which require a render
+            StateHasChanged();
+        }
+    }
+
+}

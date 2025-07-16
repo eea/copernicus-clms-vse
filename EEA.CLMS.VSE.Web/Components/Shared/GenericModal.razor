@@ -1,0 +1,83 @@
+﻿@using EEA.CLMS.VSE.Core
+@using EEA.CLMS.VSE.Core.Extensions
+@inject IJSRuntime JS
+
+<div class="modal" id="@ModalElementId" tabindex="-1" role="dialog">
+    <div class="modal-dialog @GetModalSizeClass()" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 class="modal-title">@Title</h3>
+                @* An alternative to the main close button *@
+                <button id="@HeaderCloseButtonId" type="button" class="btn-close" @onclick="HideModalAsync" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                @BodyContent
+            </div>
+            <div class="modal-footer">
+                @FooterContent
+                <button id="@CloseButtonId" class="btn btn-secondary" type="button" @onclick="HideModalAsync" aria-label="Close">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public string ModalElementId { get; set; }
+    [Parameter] 
+    public string Title { get; set; }
+    [Parameter] 
+    public RenderFragment BodyContent { get; set; }
+    [Parameter] 
+    public RenderFragment? FooterContent { get; set; }
+    [Parameter]
+    public EventCallback OnClose { get; set; } // Optional callback parameter
+    [Parameter]
+    public ModalSize Size { get; set; } = ModalSize.Medium;
+
+    // Generate unique HTML IDs based on the Title
+    private string CloseButtonId => $"{ModalElementId}CloseButton";
+    private string HeaderCloseButtonId => $"{ModalElementId}HeaderCloseButton";
+
+    // A temporary ID that can be used to store information such as the user ID to delete.
+    // This ID is set when the modal is shown and cleared when the modal is hidden.
+    public string? TemporaryId { get; set; }
+
+    private bool _showModal;
+
+    // We only show the modal after the UI has been re-rendered
+    // This prevents an issue where the modal is displayed before the parameters have had time to update
+    // For example, the previous title was being displayed when the modal was reopened along with a change to the modal title
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_showModal)
+        {
+            _showModal = false; // Reset the flag for next use
+            await JS.InvokeVoidAsync("showModal", ModalElementId);
+        }
+    }
+
+    public async Task ShowModalAsync(string tempId = null)
+    {
+        TemporaryId = tempId;
+        _showModal = true;
+        StateHasChanged(); // Force re-render
+    }
+
+    public async Task HideModalAsync()
+    {
+        TemporaryId = null;
+        await JS.InvokeVoidAsync("hideModal", ModalElementId);
+
+        // Invoke the callback if it's provided
+        if (OnClose.HasDelegate)
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+
+    private string GetModalSizeClass()
+    {
+        return Size.GetDescription();
+    }
+}

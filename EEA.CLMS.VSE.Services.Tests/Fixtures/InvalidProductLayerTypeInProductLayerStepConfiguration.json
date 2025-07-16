@@ -1,0 +1,20 @@
+[
+  {
+    "ProductLayerType": "CategoricalRaster123",
+    "ProductLayerSteps": [
+      {
+        "Order": 1,
+        "FailEntireJobOnStepFailure": true,
+        "StepType": "Automatic",
+        "DisplayName": "Add two numbers",
+        "Description": "Takes two inputs from config and adds them together",
+        "AutomaticTaskName": "clms_vse.tasks.add",
+        "Version": "1",
+        "AutomaticTaskArguments": {
+          "x": "1",
+          "y": "2"
+        }
+      }
+    ]
+  }
+]

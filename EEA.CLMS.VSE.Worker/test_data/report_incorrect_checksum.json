@@ -1,0 +1,57 @@
+{
+    "job_uuid": "9272763f-7739-47f3-94e1-89ef7d7879d4",
+    "status": "failed",
+    "product_ident": "swf_2015_vec_ras",
+    "description": "HRL Small Woody Features 2015, vector + 5m raster",
+    "user_name": "guest",
+    "job_start_date": "2024-06-04T14:48:12Z",
+    "job_finish_date": "2024-06-04T14:48:12Z",
+    "filename": "swf_2015_vec_ras_FR_3035_123_pt01.zip",
+    "hash": "123abc",
+    "reference_year": "2015",
+    "error_message": null,
+    "qc_tool_version": "2.0.1\n",
+    "steps": [{
+            "step_nr": 1,
+            "check_ident": "qc_tool.raster.unzip",
+            "description": "Delivery file can be unzipped.",
+            "layers": null,
+            "required": true,
+            "system": true,
+            "status": "ok",
+            "messages": [],
+            "attachment_filenames": []
+        }, {
+            "step_nr": 2,
+            "check_ident": "qc_tool.raster.naming",
+            "description": "Naming is in accord with specification.",
+            "layers": null,
+            "required": true,
+            "system": false,
+            "status": "ok",
+            "messages": [],
+            "attachment_filenames": []
+        }, {
+            "step_nr": 3,
+            "check_ident": "qc_tool.raster.epsg",
+            "description": "Raster uses specific EPSG code.",
+            "layers": ["raster"],
+            "required": false,
+            "system": false,
+            "status": "ok",
+            "messages": [],
+            "attachment_filenames": []
+        }, {
+            "step_nr": 4,
+            "check_ident": "qc_tool.raster.pixel_size",
+            "description": "Pixel has specific size.",
+            "layers": ["raster"],
+            "required": false,
+            "system": false,
+            "status": "ok",
+            "messages": [],
+            "attachment_filenames": []
+        }
+    ],
+    "report_filename": "swf_2015_vec_ras_FR_3035_123_pt01_report.pdf"
+}

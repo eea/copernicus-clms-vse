@@ -1,0 +1,492 @@
+﻿@using EEA.CLMS.VSE.Core
+@using EEA.CLMS.VSE.Core.Extensions
+@using EEA.CLMS.VSE.Web.Components.Entities
+@typeparam TItem
+
+@inject IJSRuntime JS
+
+<table id="@TableElementId" class="display">
+    <thead class="@(!DisplayHeaders ? "d-none" : "")">
+    <!-- Row for table headers and sorting arrows -->
+    <tr>
+        @foreach (var tableColumn in DisplayHeadersLookup)
+        {
+            <th>
+                <span class="@(tableColumn.AllowSorting ? "sorting-column sorting-column-pointer" : "sorting-column")" @onclick="@(tableColumn.AllowSorting ? () => Sort(tableColumn) : null)">
+                    @(string.IsNullOrWhiteSpace(tableColumn.DisplayName) ? "" : tableColumn.DisplayName)
+
+                    @if (tableColumn.AllowSorting && OnSortingChanged.HasDelegate)
+                    {
+                        @if (CurrentSortColumn == tableColumn.PropertyName)
+                        {
+                            @* I failed to get fontawesome or bootstrap icons working so had to go with unicode arrows *@
+                            @if (CurrentSortAscending)
+                            {
+                                <!-- Up arrow for ascending sort -->
+                                <span class="sort-arrow">↑</span>
+                            }
+                            else
+                            {
+                                <!-- Down arrow for descending sort -->
+                                <span class="sort-arrow">↓</span>
+                            }
+                        }
+                        else
+                        {
+                            <!-- Unsorted -->
+                            <span class="sort-arrow">↕</span>
+                        }
+                    }
+                </span>
+            </th>
+        }
+    </tr>
+
+    <!-- Row for filter inputs -->
+    @if (DisplayHeadersLookup.Any(x => x.AllowFiltering))
+    {
+        <tr>
+            @foreach (var tableColumn in DisplayHeadersLookup)
+            {
+                <th>
+                    @if (tableColumn.AllowFiltering && OnFilterChanged.HasDelegate)
+                    {
+                        int filterIndex = DisplayHeadersLookup.Where(x => x.AllowFiltering).ToList().IndexOf(tableColumn);
+
+                        @switch (tableColumn.ColumnType)
+                        {
+                            case GenericTableColumnType.Text:
+                                <div class="input-group input-group-sm">
+                                    <input value="@Filters[filterIndex].Value"
+                                           @oninput="e => OnInputChange(e, filterIndex)"
+                                           type="text"
+                                           placeholder="Enter text to filter..."
+                                           class="form-control form-control-sm"/>
+
+                                    <!-- Clear button -->
+                                    <button type="button" class="btn btn-outline-secondary" @onclick="() => ClearFilter(filterIndex)">
+                                        X
+                                    </button>
+                                </div>
+                                break;
+
+                            case GenericTableColumnType.Date:
+                                <input value="@Filters[filterIndex].Value"
+                                       @oninput="e => OnInputChange(e, filterIndex)"
+                                       type="date"
+                                       class="form-control form-control-sm"/>
+                                break;
+
+                            case GenericTableColumnType.Enum:
+                                <div class="input-group input-group-sm">
+                                    <select value="@Filters[filterIndex].Value"
+                                            @onchange="e => OnInputChange(e, filterIndex)"
+                                            class="form-select form-select-sm">
+                                        <option value="">Select @tableColumn.DisplayName</option>
+                                        @foreach (Enum dropdownValue in Enum.GetValues(tableColumn.EnumColumnType))
+                                        {
+                                            <option value="@dropdownValue">@dropdownValue.GetDescription()</option>
+                                        }
+                                    </select>
+
+                                    <!-- Clear button -->
+                                    <button type="button" class="btn btn-outline-secondary input-group-text"
+                                            @onclick="() => ClearFilter(filterIndex)">
+                                        X
+                                    </button>
+                                </div>
+                                break;
+                        }
+                    }
+                </th>
+            }
+        </tr>
+    }
+
+    </thead>
+    <tbody>
+    @if (Items != null)
+    {
+        @for (int rowIndex = 0; rowIndex < Items.Count(); rowIndex++)
+        {
+            var item = Items.ElementAt(rowIndex);
+            <tr>
+                @foreach (var tableColumn in DisplayHeadersLookup)
+                {
+                    <td>
+                        @{
+                            string property = tableColumn.PropertyName;
+                            var columnType = tableColumn.ColumnType;
+                            string disabledPropertyName = tableColumn.FieldDisabledPropertyName;
+
+                            // Use reflection to get the property from the current item
+                            var propertyInfo = typeof(TItem).GetProperty(property);
+                            object? value = propertyInfo?.GetValue(item, null);
+
+                            bool disabled = false;
+                            if (!string.IsNullOrEmpty(disabledPropertyName))
+                            {
+                                var disabledPropertyInfo = typeof(TItem).GetProperty(disabledPropertyName);
+                                disabled = (bool)(disabledPropertyInfo?.GetValue(item, null) ?? false);
+                            }
+
+                            switch (columnType)
+                            {
+                                case GenericTableColumnType.Text:
+                                    //TODO - will want to remove this "if", and make all tables consistently use type = Enum where appropriate
+                                    if (value is Enum x)
+                                    {
+                                        @x.GetDescription()
+                                    }
+                                    else
+                                    {
+                                        @value
+                                    }
+                                    break;
+                                case GenericTableColumnType.Enum:
+                                    if (value is Enum e)
+                                    {
+                                        @e.GetDescription()
+                                    }
+                                    break;
+                                case GenericTableColumnType.Date:
+                                    if (value is DateTime d)
+                                    {
+                                        @d.ToString("dd/MM/yyyy")
+                                        ;
+                                    }
+                                    break;
+                                case GenericTableColumnType.Link:
+                                    if (value is (string Url, string Text))
+                                    {
+                                        <a href="@Url" disabled="@disabled">@Text</a>
+                                    }
+                                    else
+                                    {
+                                        throw new ArgumentException($"Property '{property}' on type '{typeof(TItem).Name}' must be of type '(string Url, string Text)' for column type 'Link'. Received '{value?.GetType().Name}");
+                                    }
+                                    break;
+                                case GenericTableColumnType.Actions:
+                                    // If we add more action types i.e. not associated with a User then we may need to check for these additional types, or make the ActionType more generic
+                                    if (value is List<ActionType> actions)
+                                    {
+                                        @foreach (var action in actions)
+                                        {
+                                            string buttonText = action.GetDescription();
+
+                                            // Colour the button red if the button text contains the word 'delete' (case insensitive)
+                                            bool isDeleteAction = action == ActionType.Delete;
+
+                                            // We need unique IDs between action buttons on different rows
+                                            string uniqueId = $"{action.ToString().ToElementId()}ActionButton{rowIndex}";
+
+                                            // Setting the type to "button" ensures the action buttons do not submit the enclosing form
+                                            <button id="@uniqueId" disabled="@disabled" class="btn @(isDeleteAction ? "btn-danger" : "btn-secondary") me-2" @onclick="@(() => OnActionRequested.InvokeAsync((item, action)))" type="button">@buttonText</button>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        throw new ArgumentException($"Expected property '{property}' on type '{typeof(TItem).Name}' to be a list of ActionType for column type 'Actions'. Received '{value?.GetType().Name}'.");
+                                    }
+                                    break;
+                                case GenericTableColumnType.Checkbox:
+                                    if (value != null)
+                                    {
+                                        bool isChecked = (bool)value;
+                                        <input type="checkbox" disabled="@disabled" checked="@isChecked" @onchange="e => HandleCheckboxChanged(item, (bool)e.Value)"/>
+                                    }
+                                    break;
+                            }
+                        }
+                    </td>
+                }
+            </tr>
+        }
+    }
+    </tbody>
+</table>
+
+@if (PaginationEnabled)
+{
+    <div id="tableControls" class="paginationControls d-flex justify-content-start align-items-center mt-3">
+        <button id="tablePrevButton" class="btn btn-outline-secondary me-2 mb-1" @onclick="PreviousPage" disabled="@(!CanPreviousPage)" type="button">&lt;</button>
+
+        <div class="d-flex justify-content-start align-items-center">
+            @if (TotalPages > 1)
+            {
+                @if (CurrentPage > 3)
+                {
+                    <button class="btn btn-outline-secondary mx-1 mb-1" @onclick="() => GoToPage(1)" type="button">1</button>
+                    <span class="mx-1 align-self-center">...</span>
+                }
+
+                @for (int i = GetStartPage(); i <= GetEndPage(); i++)
+                {
+                    int pageIndex = i;
+                    <button id="pageButton_@pageIndex" class="btn @("btn-" + (pageIndex == CurrentPage ? "primary" : "outline-secondary btn-sm")) mx-1 mb-1" @onclick="() => GoToPage(pageIndex)" type="button">
+                        @pageIndex
+                    </button>
+                }
+
+                @if (CurrentPage < TotalPages - 3)
+                {
+                    <span class="mx-1 align-self-center">...</span>
+                    <button class="btn btn-outline-secondary mx-1 mb-1" @onclick="() => GoToPage(TotalPages)" type="button">@TotalPages</button>
+                }
+            }
+        </div>
+
+        <button id="tableNextButton" class="btn btn-outline-secondary mb-1" @onclick="NextPage" disabled="@(!CanNextPage)" type="button">&gt;</button>
+    </div>
+}
+
+@code {
+
+    [Parameter]
+    public string TableElementId { get; set; }
+
+    [Parameter]
+    public IEnumerable<TItem> Items { get; set; }
+
+    // An event callback for Action requests e.g. Edit and Delete
+    [Parameter]
+    public EventCallback<(TItem Item, ActionType ActionName)> OnActionRequested { get; set; }
+
+    /// <summary>
+    /// List of GenericTableColumn objects detailing the column property names, display names and the column types
+    /// The order of the list dictates the ordering of the table headers
+    /// </summary>
+    [Parameter]
+    public List<GenericTableColumn> DisplayHeadersLookup { get; set; } = new();
+
+    /// <summary>
+    /// The table column index to sort by
+    /// </summary>
+    [Parameter]
+    public int? SortColumnIndex { get; set; }
+
+    /// <summary>
+    /// The optional datatable options to use when initialising the datatable
+    /// </summary>
+    [Parameter]
+    public object DatatableOptions { get; set; }
+
+    [Parameter]
+    public EventCallback<(TItem Item, bool IsChecked)> OnCheckboxChanged { get; set; }
+
+    [Parameter]
+    public bool PaginationEnabled { get; set; } = false;
+
+    [Parameter]
+    public int CurrentPage { get; set; } = 1;
+
+    [Parameter]
+    public int PageSize { get; set; }
+
+    [Parameter]
+    public int TotalItems { get; set; }
+
+    [Parameter]
+    public EventCallback<int> OnPageChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<(string column, bool ascending)> OnSortingChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<(string Column, object? Value)[]> OnFilterChanged { get; set; }
+
+    [Parameter]
+    public bool DisplayHeaders { get; set; } = true;
+
+    private Timer _debounceTimer;
+    private const int _debounceMilliseconds = 500;
+
+    private int TotalPages => PaginationEnabled ? (TotalItems + PageSize - 1) / PageSize : 1;
+    private bool CanPreviousPage => CurrentPage > 1;
+    private bool CanNextPage => CurrentPage < TotalPages;
+
+    private bool isDataTableInitialised = false;
+
+    //Sorting
+    private string CurrentSortColumn = "";
+    private bool CurrentSortAscending = false;
+
+    //Filtering
+    private (string Column, object? Value)[] Filters = new (string, object?)[0];
+
+    /// <summary>
+    /// Maximum number of pages to display on the page controls.
+    /// </summary>
+    private const int MaxPagesToShow = 5;
+
+
+    protected override async Task OnInitializedAsync()
+    {
+        Filters = DisplayHeadersLookup.Where(x => x.AllowFiltering).Select(x => ((string, object?))(x.PropertyName, null)).ToArray();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Initialise the DataTable after the DOM has been fully rendered
+            // Disallow clients to reorder the table
+            await JS.InvokeVoidAsync("initialiseDatatable", TableElementId, false, SortColumnIndex, DatatableOptions);
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        // Using reflection, we can read the properties of the generic TItem at runtime
+        var allProperties = typeof(TItem).GetProperties().Select(p => p.Name).ToList();
+
+        // Check for missing properties specified in the DisplayHeadersLookup and raise an error if any are not found
+        var missingProperties = DisplayHeadersLookup
+            .Select(header => header.PropertyName)
+            .Where(propertyName => !allProperties.Contains(propertyName))
+            .ToList();
+
+        if (missingProperties.Any())
+        {
+            throw new ArgumentException($"The following properties were not found in the type '{typeof(TItem).Name}': {string.Join(", ", missingProperties)}");
+        }
+    }
+
+    private async Task HandleCheckboxChanged(TItem item, bool isChecked)
+    {
+        if (OnCheckboxChanged.HasDelegate)
+        {
+            await OnCheckboxChanged.InvokeAsync((item, isChecked));
+        }
+    }
+
+    private void Sort(GenericTableColumn column)
+    {
+        CurrentPage = 1;
+        if (CurrentSortColumn == column.PropertyName)
+        {
+            CurrentSortAscending = !CurrentSortAscending;
+        }
+        else
+        {
+            CurrentSortAscending = false;
+        }
+        OnSortingChanged.InvokeAsync((column.PropertyName, CurrentSortAscending));
+        CurrentSortColumn = column.PropertyName;
+    }
+
+    private void Filter()
+    {
+        CurrentPage = 1;
+        OnFilterChanged.InvokeAsync(Filters);
+    }
+
+    /// <summary>
+    /// Navigates to the previous page if possible.
+    /// </summary>
+    private void PreviousPage()
+    {
+        if (CanPreviousPage)
+        {
+            CurrentPage--;
+            OnPageChanged.InvokeAsync(CurrentPage);
+        }
+    }
+
+    /// <summary>
+    /// Navigates to the next page if possible.
+    /// </summary>
+    private void NextPage()
+    {
+        if (CanNextPage)
+        {
+            CurrentPage++;
+            OnPageChanged.InvokeAsync(CurrentPage);
+        }
+    }
+
+    /// <summary>
+    /// Navigates to a specific page number if it is within the valid range.
+    /// </summary>
+    /// <param name="pageNumber">The page number to navigate to.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when the page number is out of range.</exception>
+    private void GoToPage(int pageNumber)
+    {
+        if (pageNumber != CurrentPage && pageNumber >= 1 && pageNumber <= TotalPages)
+        {
+            CurrentPage = pageNumber;
+            OnPageChanged.InvokeAsync(CurrentPage);
+        }
+        else
+        {
+            if (pageNumber < 1 || pageNumber > TotalPages)
+            {
+                throw new ArgumentOutOfRangeException(nameof(pageNumber), $"Page number {pageNumber} is out of range. Total pages: {TotalPages}.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Determines the start page number based on the current page and total pages.
+    /// </summary>
+    /// <returns>The start page number.</returns>
+    private int GetStartPage()
+    {
+        if (TotalPages <= MaxPagesToShow)
+        {
+            return 1;
+        }
+        if (CurrentPage <= 3)
+        {
+            return 1;
+        }
+        if (CurrentPage > TotalPages - 3)
+        {
+            return TotalPages - MaxPagesToShow + 1;
+        }
+        return CurrentPage - 2;
+    }
+
+    /// <summary>
+    /// Determines the end page number based on the current page and total pages.
+    /// </summary>
+    /// <returns>The end page number.</returns>
+    private int GetEndPage()
+    {
+        if (TotalPages <= MaxPagesToShow)
+        {
+            return TotalPages;
+        }
+        if (CurrentPage <= 3)
+        {
+            return MaxPagesToShow;
+        }
+        if (CurrentPage > TotalPages - 3)
+        {
+            return TotalPages;
+        }
+        return CurrentPage + 2;
+    }
+
+    private void OnInputChange(ChangeEventArgs e, int filterIndex)
+    {
+        _debounceTimer?.Dispose();
+
+        // Set the value of the filter based on the input
+        Filters[filterIndex].Value = e.Value.ToString();
+
+        _debounceTimer = new Timer(DebounceTimerCallback, filterIndex, _debounceMilliseconds, Timeout.Infinite);
+    }
+
+    private void DebounceTimerCallback(object state)
+    {
+        InvokeAsync(() => { Filter(); });
+    }
+
+    private void ClearFilter(int filterIndex)
+    {
+        Filters[filterIndex].Value = string.Empty;
+        Filter();
+    }
+
+}

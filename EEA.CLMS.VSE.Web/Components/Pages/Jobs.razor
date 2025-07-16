@@ -1,0 +1,146 @@
+﻿@page "/jobs"
+@using EEA.CLMS.VSE.Core.ServiceData
+@using EEA.CLMS.VSE.Core.Services
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using EEA.CLMS.VSE.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+@using EEA.CLMS.VSE.Core
+
+@rendermode InteractiveServer
+
+@attribute [Authorize]
+
+@inject NavigationManager NavigationManager
+@inject IValidationJobService ValidationJobService
+
+<PageTitle>Jobs</PageTitle>
+
+<AuthorizeView>
+    <Breadcrumb Segments="_breadcrumbSegments" />
+
+    <TextBox text="@_infoText"/>
+
+    <button id="createNewButton" class="btn btn-primary my-3" @onclick="@(() => NavigationManager.NavigateTo("/newjob"))">Create New Job</button>
+
+    @if (_dataIsReady)
+    {
+        <GenericTable TItem="JobDisplay"
+                      TableElementId="@_jobTableId"
+                      Items="@_displayJobs"
+                      DisplayHeadersLookup="@_jobDisplayHeadersLookup"
+                      OnActionRequested="@HandleActionRequest"
+                      SortColumnIndex=1
+                      CurrentPage="@currentPage"
+                      PageSize="@pageSize"
+                      TotalItems="@totalItems"
+                      PaginationEnabled="true"
+                      OnPageChanged="@LoadPageData"
+                      OnSortingChanged="@SortJobTable"
+                      OnFilterChanged="@ApplyTableFilter" />
+    }
+    else
+    {
+        <p>Loading data, please wait...</p>
+    }
+</AuthorizeView>
+
+
+@code{
+    private readonly string _jobTableId = "jobTable";
+
+    private readonly string _infoText =
+        "<p><strong>A job initiates the validation of a version of a validation dataset for a selected algorithm version.</strong></p>" +
+        "<p>If a job is not relevant any longer, it can be aborted and will show as such in the job table.</p>" +
+        "<p>If a job fails, the failed steps and associated error messages can be viewed on the job edit or view page.</p>" +
+        "<p class=\"mb-0\">When all steps have been set to complete, a job can be finalised. The job will then show as complete on the job table and become read-only.</p>";
+
+    private readonly List<BreadcrumbSegment> _breadcrumbSegments = new()
+    {
+        new BreadcrumbSegment { Name = "Jobs", Uri = "/jobs", IsCurrentPage = true }
+    };
+
+    private bool _dataIsReady;
+
+    private JobDisplay[] _displayJobs;
+
+    // Paginated table variables
+    private int currentPage = 1;
+    private readonly int pageSize = 10;
+    private int totalItems;
+    private string sortCol = "StartDate";
+    private bool sortAscending = false;
+    private List<(string Column, object? Value)> searchFilter = new List<(string, object?)>();
+
+    private readonly List<GenericTableColumn> _jobDisplayHeadersLookup = new()
+    {
+        new GenericTableColumn { PropertyName = "JobId", DisplayName = "Job ID", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "ProductLayerType", DisplayName = "Product Layer Type", ColumnType = GenericTableColumnType.Text, AllowSorting = true, AllowFiltering = true },
+        new GenericTableColumn { PropertyName = "StartDate", DisplayName = "Start Date", ColumnType = GenericTableColumnType.Date, AllowSorting = true, AllowFiltering = true },
+        new GenericTableColumn { PropertyName = "Status", DisplayName = "Status", ColumnType = GenericTableColumnType.Enum, AllowSorting = true, AllowFiltering = true, EnumColumnType = typeof(Status) },
+        new GenericTableColumn { PropertyName = "Actions", DisplayName = "Actions", ColumnType = GenericTableColumnType.Actions }
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        await LoadPageData(currentPage);
+    }
+
+    private async Task LoadPageData(int pageNumber)
+    {
+        var result = await ValidationJobService.GetPaginatedDisplayValidationJobs(pageNumber, pageSize, sortCol, sortAscending, searchFilter);
+        _displayJobs = result.Items.ToArray();
+        totalItems = result.TotalItems;
+        currentPage = result.CurrentPage;
+
+        _dataIsReady = true;
+        StateHasChanged();
+    }
+
+    private async Task SortJobTable((string columnName, bool ascending) input)
+    {
+        sortCol = input.columnName;
+        sortAscending = input.ascending;
+        await LoadPageData(1);
+    }
+
+    private async Task ApplyTableFilter((string Column, object? Value)[] filters)
+    {
+        searchFilter = filters.Select(x => (x.Column, x.Value)).ToList();
+        await LoadPageData(1);
+    }
+
+    /// <summary>
+    /// Requests an action to be performed on the specified job.
+    /// </summary>
+    /// <param name="job">The job associated with the request.</param>
+    /// <param name="actionDetails">The details of the action to initiate.</param>
+    private async Task HandleActionRequest((JobDisplay job, ActionType actionType) actionDetails)
+    {
+        var job = actionDetails.job;
+        int jobId = job.Id;
+
+        var actionType = actionDetails.actionType;
+
+        // We use the edit job page to both edit and view the job info
+        if (actionType == ActionType.Edit || actionType == ActionType.View)
+        {
+            await RedirectToEditJobPage(jobId);
+        }
+        else
+        {
+            throw new InvalidOperationException($"Unexpected action type: {actionType}");
+        }
+    }
+
+    /// <summary>
+    /// Redirects to the Edit Job page for the specified job.
+    /// </summary>
+    /// <param name="jobId">The ID of the Job to be edited.</param>
+    private async Task RedirectToEditJobPage(int jobId)
+    {
+        // Provide the jobId to the edit page via URL parameter
+        NavigationManager.NavigateTo($"/editjob/{jobId}");
+    }
+
+}
