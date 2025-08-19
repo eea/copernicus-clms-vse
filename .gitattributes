@@ -1,0 +1,2 @@
+# Ensure all Linux files are checked-in/checked-out with Linux-style line-endings
+*.sh text eol=lf

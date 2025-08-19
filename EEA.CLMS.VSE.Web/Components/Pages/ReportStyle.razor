@@ -1,0 +1,243 @@
+﻿@page "/reportstyle"
+@using EEA.CLMS.VSE.Core.Services.FileServices
+@using EEA.CLMS.VSE.Services.FileServices
+@using EEA.CLMS.VSE.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+@using EEA.CLMS.VSE.Core.ServiceData
+@using EEA.CLMS.VSE.Core.Services
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using EEA.CLMS.VSE.Core
+@using Microsoft.AspNetCore.StaticFiles
+
+@rendermode InteractiveServer
+
+@inject IJSRuntime JS
+@inject NavigationManager NavigationManager
+@inject IReportStyleService ReportStyleService
+@inject IFileDownloaderService FileDownloaderService
+@inject IFileService FileService
+
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Report Style</PageTitle>
+
+<AuthorizeView>
+    <Breadcrumb Segments="_breadcrumbSegments"/>
+
+    <TextBox text="@InfoText"/>
+
+    <button id="uploadReportStyleButton" class="btn btn-primary my-3" @onclick="@(() => NavigationManager.NavigateTo("/newreportstyle"))">Upload Report Style</button>
+
+    @if (dataIsReady)
+    {
+        <GenericTable TItem="ReportStyleDisplay"
+                      TableElementId="@tableId"
+                      Items="@(_latestReportStyle != null ? new List<ReportStyleDisplay> { _latestReportStyle } : new List<ReportStyleDisplay>())"
+                      DisplayHeadersLookup="@displayHeadersLookup"
+                      OnActionRequested="@HandleActionRequest"
+                      SortColumnIndex=0/>
+
+        <GenericModal ModalElementId=@deleteReportStyleModalId    @ref="deleteReportStyleModalRef" Title="Delete Report Style">
+            <BodyContent>
+                Are you sure you want to delete the report style?
+            </BodyContent>
+            <FooterContent>
+                <button class="btn btn-danger" @onclick="DeleteReportStyle">Delete Report Style</button>
+            </FooterContent>
+        </GenericModal>
+
+        @* A modal to display a confirmation message e.g. after report style creation or deletion *@
+        <GenericModal ModalElementId=@confirmationModalId    @ref="confirmationModalRef" Title="Confirmation">
+            <BodyContent>
+                @_confirmationMessage
+            </BodyContent>
+        </GenericModal>
+
+        <GenericModal ModalElementId=@errorModalId    @ref="errorModalRef" Title="Error">
+            <BodyContent>
+                @_errorMessage
+            </BodyContent>
+        </GenericModal>
+    }
+    else
+    {
+        <p>Loading data, please wait...</p>
+    }
+
+</AuthorizeView>
+
+
+@code {
+
+    private readonly string tableId = "reportStyleTable";
+
+    private readonly string deleteReportStyleModalId = "deleteReportStyleModal";
+
+    private readonly string confirmationModalId = "confirmationModal";
+
+    private readonly string errorModalId = "errorModal";
+
+    private GenericModal? deleteReportStyleModalRef;
+
+    private GenericModal? confirmationModalRef;
+
+    private GenericModal? errorModalRef;
+
+    // Error message to display on the error modal
+    private string? _errorMessage;
+
+    // Message to display on the confirmation modal
+    private string? _confirmationMessage;
+
+    private ReportStyleDisplay? _latestReportStyle;
+
+    private readonly string InfoText = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\r\n            Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.\r\n            Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.\r\n            Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\r\n            Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.\r\n            Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.";
+
+    private readonly List<BreadcrumbSegment> _breadcrumbSegments = new()
+    {
+        new BreadcrumbSegment { Name = "Report Style", Uri = "/reportstyle", IsCurrentPage = true }
+    };
+
+    // Stores whether the data is ready to display
+    private bool dataIsReady;
+
+    private readonly List<GenericTableColumn> displayHeadersLookup = new()
+    {
+        new GenericTableColumn { PropertyName = "DisplayName", DisplayName = "Report Style", ColumnType = GenericTableColumnType.Text },
+        new GenericTableColumn { PropertyName = "Actions", DisplayName = "Actions", ColumnType = GenericTableColumnType.Actions }
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        _latestReportStyle = await ReportStyleService.GetLatestDisplayReportStyle();
+        dataIsReady = true;
+    }
+
+    /// <summary>
+    /// Requests an action to be performed on the specified report style.
+    /// <param name="reportStyle">The report style associated with the request.</param>
+    /// <param name="actionType">The action to initiate.</param>
+    private async Task HandleActionRequest((ReportStyleDisplay reportStyle, ActionType actionType) actionDetails)
+    {
+        var reportStyle = actionDetails.reportStyle;
+        var actionType = actionDetails.actionType;
+        int reportStyleId = reportStyle.Id;
+
+        switch (actionType)
+        {
+            case ActionType.Delete:
+                // Show the confirm delete Report Style modal
+                await ConfirmDelete(reportStyleId);
+                break;
+            case ActionType.Download:
+                FileDisplay file = await FileService.GetFileDisplayForFileId(reportStyle.VseFileId);
+                await DownloadFileOnDemand(file.VseFileId, file.DisplayName, file.FileType);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Opens the 'confirm report style deletion' modal for the specified report style.
+    /// </summary>
+    /// <param name="reportStyleId">The ID of the report style to be deleted.</param>
+    private async Task ConfirmDelete(int reportStyleId)
+    {
+        if (deleteReportStyleModalRef != null)
+        {
+            // Store the report style ID to delete within the modal which will allow the delete report style method to know which style to delete
+            await deleteReportStyleModalRef.ShowModalAsync(reportStyleId.ToString());
+        }
+    }
+
+    /// <summary>
+    /// Make a service call to delete a report style based on the stored ID within the deleteReportStyleModalRef.
+    /// </summary>
+    private async Task DeleteReportStyle()
+    {
+        try
+        {
+            // Get the TemporaryId from the deleteReportStyleModalRef
+            string? reportStyleIdToDelete = deleteReportStyleModalRef?.TemporaryId;
+
+            // Check if the provided id is null or empty
+            if (string.IsNullOrEmpty(reportStyleIdToDelete))
+            {
+                throw new ArgumentException("Report style ID cannot be null or empty");
+            }
+
+            // Call the service to delete the report style
+            await ReportStyleService.DeleteReportStyle(int.Parse(reportStyleIdToDelete));
+
+            // Refresh _latestReportStyle so that the table updates once we rerender
+            _latestReportStyle = await ReportStyleService.GetLatestDisplayReportStyle();
+
+            // Close the 'delete' modal after deleting the report style
+            if (deleteReportStyleModalRef != null)
+            {
+                await deleteReportStyleModalRef.HideModalAsync();
+            }
+
+            if (confirmationModalRef != null)
+            {
+                _confirmationMessage = "Report style deleted successfully.";
+                await confirmationModalRef.ShowModalAsync();
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+
+    /// <summary>
+    /// Fetches the file stream for a given file on-demand then downloads the file.
+    /// </summary>
+    /// <param name="vseFileId">The ID of the file to download.</param>
+    /// <param name="displayName">The file  name of the downloaded file.</param>
+    /// <param name="fileType">The type of the file (e.g. CSV)</param>
+    /// <returns>A Task representing the asynchronous operation.</returns>
+    private async Task DownloadFileOnDemand(int vseFileId, string displayName, FileType fileType)
+    {
+        try
+        {
+            var fileStream = await FileDownloaderService.GetFileByFileId(vseFileId);
+            await DownloadFileAsync(fileStream, displayName, fileType);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Failed to download file.";
+            await errorModalRef.ShowModalAsync();
+        }
+    }
+
+    /// <summary>
+    /// Downloads a file from the provided file stream.
+    /// Uses JavaScript interop to create a download link for the file on the user's browser and starts the download.
+    /// </summary>
+    /// <param name="fileStream">The file stream containing the file data.</param>
+    /// <param name="fileName">The name that the file will be saved as on the user's computer.</param>
+    /// <param name="fileType">The file type.</param>
+    /// <returns></returns>
+    private async Task DownloadFileAsync(Stream fileStream, string fileName, FileType fileType)
+    {
+        // Clone the stream into a MemoryStream to avoid the original being prematurely disposed
+        using var memoryStream = new MemoryStream();
+        await fileStream.CopyToAsync(memoryStream);
+        memoryStream.Position = 0; // Reset position to the beginning for reading
+
+        var streamRef = new DotNetStreamReference(stream: memoryStream);
+        new FileExtensionContentTypeProvider().TryGetContentType(fileName, out var mimeType);
+
+        await JS.InvokeVoidAsync("DownloadFile", fileName, streamRef, mimeType);
+    }
+
+}

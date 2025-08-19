@@ -313,6 +313,40 @@ class ClmsVseRepo(DbRepo):
 
         return results.iloc[0, 0]
 
+    def get_report_style_template(self, logger):
+        """
+        Get the uploaded report style template from the database
+        """
+        query = """
+            SELECT
+                internal_filename
+
+            FROM vse_file
+
+            WHERE
+                vse_file_id = (
+
+                    SELECT
+                        vse_file_id
+
+                    FROM report_style
+
+                    LIMIT 1
+            );
+            """
+
+        results = self.execute_select(query)
+
+        report_template_file = None
+        if len(results.index) > 0:
+            report_template_file = results.iloc[0, 0]
+
+        if not report_template_file:
+            logger.warning(f"No report template file has been found")
+            return None
+
+        return utils.get_internal_data_s3_path(report_template_file)
+
     def get_job_bin_boundaries(self, job_id: int) -> list[int]:
         """
         Get a list of bin boundaries for the specified job ID
@@ -507,4 +541,3 @@ class ClmsVseRepo(DbRepo):
         results = self.execute_select(query, values)
 
         return results.iloc[0, 0]
-

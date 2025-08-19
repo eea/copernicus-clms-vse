@@ -1,0 +1,251 @@
+from docx.document import Document
+from docx import Document as create_document
+
+import pandas as pd
+from pandas._testing import assert_frame_equal
+import pytest
+
+
+from clms_vse.validation.confusion_matrix_type import ConfusionMatrixType
+from clms_vse.repo.file_type import FileType
+from clms_vse.validation.docx_generation import (
+    append_scenario_group_dfs,
+    create_figure_document,
+    convert_dataframe_to_docx,
+    extend_blind_plausibility_dfs,
+    format_dataframe_for_docx,
+    merge_documents,
+    style_docx_accuracy
+)
+from clms_vse.validation.validation_scenario import ValidationScenario
+
+
+@pytest.fixture
+def accuracy_df():
+    accuracy_df = pd.DataFrame({
+        'user_accuracy': [0.741935, 0.574468, 0.5, 0.7],
+        'user_accuracy_margin_of_error': [0.3225023545082061, 0.24457320459067758, 0.4216194088581856,
+                                          0.2992452104879875],
+        'producer_accuracy': [0.657143, 0.794118, 0.3, 0.636364],
+        'producer_accuracy_margin_of_error': [0.28951178619646334, 0.2284339105073725, 0.29480521953769184,
+                                              0.31806815607392025],
+        'f1_score': [0.69697, 0.666667, 0.375, 0.666667]
+    }, index=pd.Series([1, 2, 3, 4], dtype='object', name='Map'))
+
+    return accuracy_df
+
+
+@pytest.fixture
+def table_document():
+    table_document = create_document()
+    table_document.add_heading('Sample document', level=1)
+
+    # Add a basic table
+    table = table_document.add_table(rows=3, cols=3)
+    table_data = [
+        ['Header 1', 'Header 2', 'Header 3'],
+        ['Cell 1', 'Cell 2', 'Cell 3'],
+        ['Cell 4', 'Cell 5', 'Cell 6']
+    ]
+
+    # Fill document with placeholder text
+    for i, row in enumerate(table_data):
+        for j, cell in enumerate(row):
+            table.cell(i, j).text = cell
+
+    return table_document
+
+
+class TestCreateFigureDocument:
+    @pytest.mark.parametrize('validation_scenario', [ValidationScenario.EEA38, ValidationScenario.BGR])
+    def test_creates_accuracy_table_figure_document(self, validation_scenario, accuracy_df, tmp_path):
+        # Arrange
+        report_tables = {FileType.ExtractedBlindValidation.value: accuracy_df}
+        validation_type = validation_scenario.value
+
+        # Act
+        actual = create_figure_document(report_tables, ValidationScenario.EEA38, validation_type,
+                                        ConfusionMatrixType.Accuracy, None, str(tmp_path))
+
+        # Assert
+        assert isinstance(actual, Document)
+
+
+class TestFormatDataframeForDocx:
+    def test_format_accuracy_dataframe_for_docx(self, accuracy_df):
+        # arrange
+        expected = pd.DataFrame({
+            'Product Class': [1, 2, 3, 4],
+            'UA [%]': [74.2, 57.4, 50, 70],
+            'UA MoE [%]': [32.3, 24.5, 42.2, 29.9],
+            'PA [%]': [65.7, 79.4, 30, 63.6],
+            'PA MoE [%]': [29, 22.8, 29.5, 31.8],
+            'F1 Score [%]': [69.7, 66.7, 37.5, 66.7]
+        }, index=pd.Series([0, 1, 2, 3], dtype='int64'))
+
+        # act
+        actual = format_dataframe_for_docx(accuracy_df)
+
+        # assert
+        assert_frame_equal(expected, actual, check_dtype=False)
+
+
+class TestExtendBlindPlausibilityDfs:
+    def test_creates_extended_dataframe_with_one_scenario(self, accuracy_df):
+        # Arrange
+        df_dict = {'Blind': accuracy_df}
+        expected = accuracy_df
+
+        # Act
+        actual = extend_blind_plausibility_dfs(df_dict)
+
+        # Assert
+        assert_frame_equal(expected, actual)
+
+    def test_creates_extended_dataframe_with_two_scenarios(self, accuracy_df):
+        # Arrange
+        blind_df = accuracy_df.copy(deep=True)
+        plausibility_df = accuracy_df.copy(deep=True)
+        df_dict = {'Blind': blind_df, 'Plausibility': plausibility_df}
+
+        for key, df in df_dict.items():
+            df.index.name = 'Map'
+            df.reset_index(inplace=True)
+
+        expected = pd.DataFrame({
+            'Map': [1, 2, 3, 4],
+            'user_accuracy': [0.741935, 0.574468, 0.5, 0.7],
+            'user_accuracy_margin_of_error': [0.3225023545082061, 0.24457320459067758, 0.4216194088581856,
+                                              0.2992452104879875],
+            'producer_accuracy': [0.657143, 0.794118, 0.3, 0.636364],
+            'producer_accuracy_margin_of_error': [0.28951178619646334, 0.2284339105073725, 0.29480521953769184,
+                                                  0.31806815607392025],
+            'f1_score': [0.69697, 0.666667, 0.375, 0.666667],
+            'user_accuracy_plausibility': [0.741935, 0.574468, 0.5, 0.7],
+            'user_accuracy_margin_of_error_plausibility': [0.3225023545082061, 0.24457320459067758, 0.4216194088581856,
+                                                           0.2992452104879875],
+            'producer_accuracy_plausibility': [0.657143, 0.794118, 0.3, 0.636364],
+            'producer_accuracy_margin_of_error_plausibility': [0.28951178619646334, 0.2284339105073725,
+                                                               0.29480521953769184, 0.31806815607392025],
+            'f1_score_plausibility': [0.69697, 0.666667, 0.375, 0.666667]
+        })
+
+        expected.rename(columns={
+            'user_accuracy_plausibility': 'user_accuracy',
+            'user_accuracy_margin_of_error_plausibility': 'user_accuracy_margin_of_error',
+            'producer_accuracy_plausibility': 'producer_accuracy',
+            'producer_accuracy_margin_of_error_plausibility': 'producer_accuracy_margin_of_error',
+            'f1_score_plausibility': 'f1_score'
+        }, inplace=True)
+
+        # Act
+        actual = extend_blind_plausibility_dfs(df_dict)
+
+        # Assert
+        assert_frame_equal(expected, actual)
+
+
+class TestAppendScenarioGroupDfs:
+    def test_creates_appended_dataframe_with_one_scenario(self, accuracy_df):
+        # Arrange
+        accuracy_df_copy = accuracy_df.copy(deep=True)
+        df_dict = {'ALP': accuracy_df_copy}
+
+        expected = pd.DataFrame({
+            'BGR': ['ALP', 'ALP', 'ALP', 'ALP'],
+            'user_accuracy': [0.741935, 0.574468, 0.5, 0.7],
+            'user_accuracy_margin_of_error': [0.3225023545082061, 0.24457320459067758, 0.4216194088581856,
+                                              0.2992452104879875],
+            'producer_accuracy': [0.657143, 0.794118, 0.3, 0.636364],
+            'producer_accuracy_margin_of_error': [0.28951178619646334, 0.2284339105073725, 0.29480521953769184,
+                                                  0.31806815607392025],
+            'f1_score': [0.69697, 0.666667, 0.375, 0.666667]
+        }, index=pd.Series([1, 2, 3, 4], dtype='int64', name='Map'))
+
+        # Act
+        actual = append_scenario_group_dfs(df_dict, ValidationScenario.BGR)
+
+        # Assert
+        assert_frame_equal(expected, actual)
+
+    def test_creates_appended_dataframe_with_several_scenarios(self, accuracy_df):
+        # Arrange
+        df_dict = {
+            'ALP': accuracy_df.copy(deep=True),
+            'ATL': accuracy_df.copy(deep=True),
+            'CON': accuracy_df.copy(deep=True)
+        }
+
+        expected = pd.DataFrame({
+            'BGR': ['ALP', 'ALP', 'ALP', 'ALP', 'ATL', 'ATL', 'ATL', 'ATL', 'CON', 'CON', 'CON', 'CON'],
+            'user_accuracy': [0.741935, 0.574468, 0.5, 0.7, 0.741935, 0.574468, 0.5, 0.7, 0.741935, 0.574468, 0.5, 0.7],
+            'user_accuracy_margin_of_error': [0.3225023545082061, 0.24457320459067758, 0.4216194088581856, 0.2992452104879875,
+                                              0.3225023545082061, 0.24457320459067758, 0.4216194088581856, 0.2992452104879875,
+                                              0.3225023545082061, 0.24457320459067758, 0.4216194088581856, 0.2992452104879875],
+            'producer_accuracy': [0.657143, 0.794118, 0.3, 0.636364, 0.657143, 0.794118, 0.3, 0.636364, 0.657143, 0.794118, 0.3, 0.636364],
+            'producer_accuracy_margin_of_error': [0.28951178619646334, 0.2284339105073725, 0.29480521953769184, 0.31806815607392025,
+                                                  0.28951178619646334, 0.2284339105073725, 0.29480521953769184, 0.31806815607392025,
+                                                  0.28951178619646334, 0.2284339105073725, 0.29480521953769184, 0.31806815607392025],
+            'f1_score': [0.69697, 0.666667, 0.375, 0.666667, 0.69697, 0.666667, 0.375, 0.666667, 0.69697, 0.666667, 0.375, 0.666667]
+        }, index=pd.Series([1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4], dtype='int64', name='Map'))
+
+        # Act
+        actual = append_scenario_group_dfs(df_dict, ValidationScenario.BGR)
+
+        # Assert
+        assert_frame_equal(expected, actual)
+
+
+class TestConvertDataframeToDocx:
+    def test_converts_accuracy_dataframe_to_docx_if_template_supplied(self, accuracy_df, tmp_path, mocker,
+                                                                      extracted_report_style_template_filepath):
+        # Arrange
+        output_path = tmp_path / 'accuracy_docx'
+
+        # Act
+        convert_dataframe_to_docx(accuracy_df, 'test', str(output_path), str(tmp_path),
+                                  extracted_report_style_template_filepath)
+
+        # Assert
+        assert output_path.is_file()
+
+    def test_converts_accuracy_dataframe_to_docx_if_no_template_supplied(self, accuracy_df, tmp_path):
+        # Arrange
+        output_path = tmp_path / 'accuracy_docx'
+
+        # Act
+        convert_dataframe_to_docx(accuracy_df, 'test', output_path, str(tmp_path), None)
+
+        # Assert
+        assert output_path.is_file()
+
+
+class TestStyleDocxAccuracy:
+    def test_creates_styled_docx_accuracy_table(self, table_document):
+        # Act
+        styled_document = style_docx_accuracy(table_document, ['Blind', 'Plausibility'], ValidationScenario.EEA38)
+
+        # Assert
+        assert isinstance(styled_document, Document)
+
+
+class TestMergeDocuments:
+    def test_merges_documents_if_one_docx_file_supplied(self, table_document):
+        # Arrange
+        documents_to_merge = [table_document]
+
+        # Act
+        merged_document = merge_documents(documents_to_merge)
+
+        # Assert
+        assert merged_document == table_document
+
+    def test_merges_documents_if_several_docx_files_supplied(self, table_document):
+        # Arrange
+        documents_to_merge = [table_document] * 3
+
+        # Act
+        merged_document = merge_documents(documents_to_merge)
+
+        # Assert
+        assert len(merged_document.sections) == 3

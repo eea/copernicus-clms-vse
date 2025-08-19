@@ -332,13 +332,33 @@
             </div>
         }
 
-        <!-- Display download links for non-image files -->
-        @if (jobStepFileDisplays.Any(f => f.FileType != FileType.OutputPng))
+        <!-- Display download links for DOCX files -->
+        @if (jobStepFileDisplays.Any(f => f.FileType == FileType.OutputDocx))
+
         {
-            <h4 class="mt-4">Downloadable Files</h4>
+            <h4 class="mt-4">Validation Documents</h4>
+
+            <div class="row mt-3 mb-4">
+                @foreach (var file in jobStepFileDisplays.Where(f => f.FileType == FileType.OutputDocx))
+                {
+                    <div class="col-12 mb-2 text-center">
+                            <button class="btn btn-primary btn-lg w-100"
+                                @onclick="@(async () => await DownloadFileOnDemand(file.VseFileId, file.DisplayName, file.FileType))">
+                            Download @file.DisplayName
+                        </button>
+                    </div>
+                }
+            </div>
+        }
+
+        <!-- Display download links for non-image / non-docx files -->
+        @if (jobStepFileDisplays.Any(f => f.FileType != FileType.OutputPng && f.FileType != FileType.OutputDocx))
+
+        {
+            <h4 class="mt-4">Other Downloadable Files</h4>
 
             <div class="row mt-4">
-                @foreach (var file in jobStepFileDisplays.Where(f => f.FileType != FileType.OutputPng))
+                    @foreach (var file in jobStepFileDisplays.Where(f => f.FileType != FileType.OutputPng && f.FileType != FileType.OutputDocx))
                 {
                     <div class="col-md-6 mb-2 text-center">
                         <button class="btn btn-primary w-100" @onclick="@(async () => await DownloadFileOnDemand(file.VseFileId, file.DisplayName, file.FileType))">
@@ -480,7 +500,7 @@
     private string _productLayerTypeDisplayName;
     private string _productLayerDisplayName;
     private string _validationAlgorithmDisplayName;
-    private List<int>? _binBoundaries;
+    private List<decimal>? _binBoundaries;
     private UploadedFile? _qcToolOutputJsonFile;
     private List<UploadedFile> _supportingDocumentationFiles = new();
     private UploadedFile? _existingUsabilityReportFile;

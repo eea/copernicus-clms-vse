@@ -67,13 +67,13 @@
                                 var index = i;
 
                                 <div class="input-group mb-2">
-                                    <InputNumber TValue="int"
+                                    <InputNumber TValue="decimal"
                                                  Value="NewJobInput.BinBoundaries[index]"
                                                  ValueChanged="@(value => UpdateBin(index, value))"
                                                  ValueExpression="@(() => NewJobInput.BinBoundaries[index])"
                                                  class="form-control bin-boundary-input"
                                                  min="0"
-                                                 step="1" />
+                                                 step="0.01" />
 
                                     <button type="button" class="btn btn-outline-danger"
                                             @onclick="@(() => RemoveBin(index))"
@@ -486,13 +486,14 @@
         }
     }
 
-    private void UpdateBin(int index, int value)
+    private void UpdateBin(int index, decimal value)
     {
         if (value >= 0 && index >= 0 && index < NewJobInput.BinBoundaries.Count)
-            NewJobInput.BinBoundaries[index] = value;
+            // Default rounding mode is bankers rounding so set it explicitly to AwayFromZero
+            NewJobInput.BinBoundaries[index] = Math.Round(value, 2, MidpointRounding.AwayFromZero);
     }
 
-    private bool AreBinsAscending(List<int> bins)
+    private bool AreBinsAscending(List<decimal> bins)
     {
         for (int i = 1; i < bins.Count; i++)
         {

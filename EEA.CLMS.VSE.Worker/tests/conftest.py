@@ -83,3 +83,8 @@ def extracted_validation_filepath_categorical(data_folder):
 @pytest.fixture
 def extracted_validation_filepath_continuous(data_folder):
     return data_folder / 'extracted_validation_continuous.gpkg'
+
+
+@pytest.fixture
+def extracted_report_style_template_filepath(data_folder):
+    return data_folder / 'report_style_template.dotx'

@@ -6,6 +6,7 @@ class ProductLayer(Enum):
     Enum of product layer
     NOTE: this is the list currently hardcoded in the UI
     """
+    BuildingBlockHeightModel = 'Building Block Height Model (BBHM)'
     BuiltUp = 'Built Up (IBU)'
     BuiltUpChange = 'Built Up Change (IBUC)'
     ClcStatus = 'CLC Status'
@@ -42,7 +43,7 @@ class ProductLayer(Enum):
     TreeCoverDensity = 'Tree Cover Density (TCD)'
     UrbanAtlasChange = 'Urban Atlas Change'
     UrbanAtlasStatus = 'Urban Atlas Status'
-    BuildingBlockHeightModel = 'Building Block Height Model (BBHM)'
+    WoodyVegetationLayer = 'Woody Vegetation Layer (WVL)'
 
 
 # Define values to be excluded from analysis per product layer
@@ -55,5 +56,7 @@ PRODUCT_LAYER_EXCLUDED_VALUES = {
     ProductLayer.GrasslandChange: [255],
     ProductLayer.GrasslandMowingDates: [65535],
     ProductLayer.GrasslandMowingEvents: [255],
-    ProductLayer.TreeCoverDensity: [255]
+    ProductLayer.TreeCoverDensity: [255],
+    ProductLayer.SmallWoodyFeatures: [],
+    ProductLayer.WoodyVegetationLayer: [254, 255]
 }

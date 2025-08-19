@@ -23,6 +23,7 @@ public class ApplicationDbContext : IdentityDbContext<AspNetUser>
     public DbSet<ValidationModule> ValidationModules { get; set; }
     public DbSet<ValidationJobDisplay> ValidationJobDisplays { get; set; }
     public DbSet<ProductLayerValidationStepConfiguration> ProductLayerValidationStepConfigurations { get; set; }
+    public DbSet<ReportStyle> ReportStyles { get; set; }
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
@@ -47,6 +48,7 @@ public class ApplicationDbContext : IdentityDbContext<AspNetUser>
         builder.Entity<ValidationDatasetVersion>().ToTable("validation_dataset_version");
         builder.Entity<ValidationModule>().ToTable("validation_module");
         builder.Entity<ProductLayerValidationStepConfiguration>().ToTable("product_layer_validation_step_configuration");
+        builder.Entity<ReportStyle>().ToTable("report_style");
 
         // add views
         builder.Entity<ValidationJobDisplay>().ToView("v_validation_job_display");

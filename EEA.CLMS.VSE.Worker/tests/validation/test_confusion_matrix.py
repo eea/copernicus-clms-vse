@@ -1,4 +1,5 @@
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 
 import geopandas
@@ -112,17 +113,21 @@ def accuracy_df():
 
 class TestMain:
     def test_creates_output_files_for_count_confusion_matrix(self, monkeypatch, mocker, extracted_validation_filepath_categorical,
-                                                             tmp_path):
+                                                             extracted_report_style_template_filepath, tmp_path):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_categorical
             }
+
+        def mock_get_report_style_template(*args):
+            return extracted_report_style_template_filepath
 
         mocker.patch.object(ClmsVseRepo, 'check_database_connection', return_value=True)
         monkeypatch.setattr(ClmsVseRepo, 'get_job_extracted_validation_files', mock_get_job_extracted_validation_files)
         mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='CLC18_Val')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Forest Type (FTY)')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.CategoricalRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
         mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
         mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
 
@@ -144,20 +149,24 @@ class TestMain:
         mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
                                               'OutputPng_4_Blind_EEA38_EEA38_Count.png')
         mock_insert_step_activity.assert_called_once_with(2, ActivityType.ObjectCreated,
-                                                          f'2 files created: 1 CSV, 1 PNG')
+                                                          f'2 files created: 1 CSV, 1 PNG, 0 DOCX')
 
     def test_creates_output_files_for_weighted_confusion_matrix(self, monkeypatch, mocker, extracted_validation_filepath_categorical,
-                                                                tmp_path):
+                                                                extracted_report_style_template_filepath, tmp_path):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_categorical
             }
+
+        def mock_get_report_style_template(*args):
+            return extracted_report_style_template_filepath
 
         mocker.patch.object(ClmsVseRepo, 'check_database_connection', return_value=True)
         monkeypatch.setattr(ClmsVseRepo, 'get_job_extracted_validation_files', mock_get_job_extracted_validation_files)
         mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='CLC18_Val')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Forest Type (FTY)')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.CategoricalRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
         mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
         mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
 
@@ -179,20 +188,33 @@ class TestMain:
         mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
                                               'OutputPng_4_Blind_EEA38_EEA38_Weighted.png')
         mock_insert_step_activity.assert_called_once_with(2, ActivityType.ObjectCreated,
-                                                          f'2 files created: 1 CSV, 1 PNG')
+                                                          f'2 files created: 1 CSV, 1 PNG, 0 DOCX')
 
+    test_data_accuracy_categorical = [
+        ('EEA38', 5, 3, ('EEA38', 'Overall')),
+        ('BGR', 9, 5, ('ALP', 'ATL', 'CON', 'Overall')),
+        ('VA', 11, 6, ('BA', 'DEB1', 'FRG0', 'FRG1', 'Overall'))
+    ]
+    @pytest.mark.parametrize('scenario, expected_step_count, expected_file_count, groups', test_data_accuracy_categorical)
     def test_creates_output_files_for_accuracy_table_categorical(self, monkeypatch, mocker, extracted_validation_filepath_categorical,
-                                                     tmp_path):
+                                                                 extracted_report_style_template_filepath, tmp_path, scenario,
+                                                                 expected_step_count, expected_file_count, groups):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_categorical
             }
 
+        def mock_get_report_style_template(*args):
+            return extracted_report_style_template_filepath
+
+        mocker.patch.object(ClmsVseRepo, 'check_database_connection', return_value=True)
+        monkeypatch.setattr(ClmsVseRepo, 'get_job_extracted_validation_files', mock_get_job_extracted_validation_files)
         mocker.patch.object(ClmsVseRepo, 'check_database_connection', return_value=True)
         monkeypatch.setattr(ClmsVseRepo, 'get_job_extracted_validation_files', mock_get_job_extracted_validation_files)
         mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='CLC18_Val')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Forest Type (FTY)')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.CategoricalRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
         mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
         mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
 
@@ -205,27 +227,40 @@ class TestMain:
         mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
 
         assert len(list(tmp_path.glob('*'))) == 0
-        main(4, 2, scenario='EEA38', confusion_matrix_type=ConfusionMatrixType.Accuracy.value)
-        assert len(list(tmp_path.glob('*'))) == 2
+        main(4, 2, scenario=scenario, confusion_matrix_type=ConfusionMatrixType.Accuracy.value)
+        assert len(list(tmp_path.glob('*'))) == expected_file_count
 
         # Assert insert records to database
-        mock_insert_step_file.assert_any_call(2, FileType.OutputCsv, mocker.ANY,
-                                              'OutputCsv_4_Blind_EEA38_EEA38_Accuracy.csv')
-        mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
-                                              'OutputPng_4_Blind_EEA38_EEA38_Accuracy.png')
-        mock_insert_step_file.assert_any_call(2, FileType.OutputCsv, mocker.ANY,
-                                              'OutputCsv_4_Blind_EEA38_Overall_Accuracy.csv')
-        mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
-                                              'OutputPng_4_Blind_EEA38_Overall_Accuracy.png')
-        mock_insert_step_activity.assert_called_once_with(2, ActivityType.ObjectCreated,
-                                                          f'4 files created: 2 CSV, 2 PNG')
+        for group in groups:
+            mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
+                                                  f'OutputPng_4_Blind_{scenario}_{group}_Accuracy.png')
 
+            mock_insert_step_file.assert_any_call(2, FileType.OutputCsv, mocker.ANY,
+                                                  f'OutputCsv_4_Blind_{scenario}_{group}_Accuracy.csv')
+
+            mock_insert_step_file.assert_any_call(2, FileType.OutputDocx, mocker.ANY,
+                                                  f'OutputDocx_4_{scenario}_Tables_Accuracy.docx')
+
+        mock_insert_step_activity.assert_called_once_with(2, ActivityType.ObjectCreated,
+                                                          f'{expected_step_count} files created: {expected_file_count-1} CSV, '
+                                                          f'{expected_file_count-1} PNG, 1 DOCX')
+
+    test_data_accuracy_continuous = [
+        ('EEA38', 5, 3, ('EEA38', 'Overall')),
+        ('BGR', 5, 3, ('CON', 'Overall')),
+        ('VA', 5, 3, ('DEB1', 'Overall'))
+    ]
+    @pytest.mark.parametrize('scenario, expected_step_count, expected_file_count, groups', test_data_accuracy_continuous)
     def test_creates_output_files_for_accuracy_table_continuous(self, monkeypatch, mocker, extracted_validation_filepath_continuous,
-                                                     tmp_path):
+                                                                extracted_report_style_template_filepath, tmp_path, scenario,
+                                                                expected_step_count, expected_file_count, groups):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_continuous
             }
+
+        def mock_get_report_style_template(*args):
+            return extracted_report_style_template_filepath
 
         mocker.patch.object(ClmsVseRepo, 'check_database_connection', return_value=True)
         monkeypatch.setattr(ClmsVseRepo, 'get_job_extracted_validation_files', mock_get_job_extracted_validation_files)
@@ -233,6 +268,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Tree Cover Density (TCD)')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.ContinuousRaster)
         mocker.patch.object(ClmsVseRepo, 'get_job_bin_boundaries', return_value=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100])
+        mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
         mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
         mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
 
@@ -245,33 +281,42 @@ class TestMain:
         mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
 
         assert len(list(tmp_path.glob('*'))) == 0
-        main(4, 2, scenario='EEA38', confusion_matrix_type=ConfusionMatrixType.Accuracy.value)
-        assert len(list(tmp_path.glob('*'))) == 2
+        main(4, 2, scenario=scenario, confusion_matrix_type=ConfusionMatrixType.Accuracy.value)
+        assert len(list(tmp_path.glob('*'))) == expected_file_count
 
         # Assert insert records to database
-        mock_insert_step_file.assert_any_call(2, FileType.OutputCsv, mocker.ANY,
-                                              'OutputCsv_4_Blind_EEA38_EEA38_Accuracy.csv')
-        mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
-                                              'OutputPng_4_Blind_EEA38_EEA38_Accuracy.png')
-        mock_insert_step_file.assert_any_call(2, FileType.OutputCsv, mocker.ANY,
-                                              'OutputCsv_4_Blind_EEA38_Overall_Accuracy.csv')
-        mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
-                                              'OutputPng_4_Blind_EEA38_Overall_Accuracy.png')
+        for group in groups:
+            mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
+                                                  f'OutputPng_4_Blind_{scenario}_{group}_Accuracy.png')
+
+            mock_insert_step_file.assert_any_call(2, FileType.OutputCsv, mocker.ANY,
+                                                  f'OutputCsv_4_Blind_{scenario}_{group}_Accuracy.csv')
+
+            mock_insert_step_file.assert_any_call(2, FileType.OutputDocx, mocker.ANY,
+                                                  f'OutputDocx_4_{scenario}_Tables_Accuracy.docx')
+
         mock_insert_step_activity.assert_called_once_with(2, ActivityType.ObjectCreated,
-                                                          f'4 files created: 2 CSV, 2 PNG')
+                                                          f'{expected_step_count} files created: {expected_file_count-1} CSV, '
+                                                          f'{expected_file_count-1} PNG, 1 DOCX')
+
 
     def test_raises_clms_vse_exception_if_excluded_values_not_defined_for_product_layer(self, monkeypatch, mocker,
-                                                                                        extracted_validation_filepath_categorical):
+                                                                                        extracted_validation_filepath_categorical,
+                                                                                        extracted_report_style_template_filepath):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_categorical
             }
+
+        def mock_get_report_style_template(*args):
+            return extracted_report_style_template_filepath
 
         mocker.patch.object(ClmsVseRepo, 'check_database_connection', return_value=True)
         monkeypatch.setattr(ClmsVseRepo, 'get_job_extracted_validation_files', mock_get_job_extracted_validation_files)
         mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='CLC18_Val')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='N2K Status')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.CategoricalRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
 
         with pytest.raises(ClmsVseException) as e:
             main(4, 2, scenario='EEA38', confusion_matrix_type=ConfusionMatrixType.Accuracy.value)
@@ -342,6 +387,19 @@ class TestCategoriseColumnsIntoBins:
             categorise_columns_into_bins(gdf, columns=['val'], bin_boundaries=bin_boundaries)
 
         assert "At least two bin boundaries are required." in str(exc_info.value)
+
+    def test_converts_decimal_bin_boundaries_to_float(self):
+        test_values = [0.25, 0.75, 1.5]
+        bin_boundaries = [Decimal('0.0'), Decimal('1.5'), Decimal('3.0')]
+
+        gdf = geopandas.GeoDataFrame({
+            'val': test_values,
+            'geometry': [Point(0, 0)] * len(test_values)
+        })
+
+        actual = categorise_columns_into_bins(gdf.copy(), columns=['val'], bin_boundaries=bin_boundaries)
+
+        assert list(actual['val'].cat.categories) == ['0.0', '>0.0-1.5', '>1.5-3.0']
 
 
 class TestProcessValidationData:
@@ -878,9 +936,12 @@ class TestSortAccuracyMatrixLabel:
     @pytest.mark.parametrize("label, expected", [
         ('5', 5.0),                 # stringified int
         (5, 5.0),                   # actual int
+        ('0.46', 0.46),             # decimal number
         ('>10-20', 10.0),           # bounds
         ('>0-5', 0.0),              # lower bound 0
         ('>999-1000', 999.0),       # large bounds
+        ('>10.5-20.65', 10.5),      # decimal lower bound
+        ('>5-10.75', 5.0),          # decimal upper bound
         ('random', float('inf')),   # random string
         ('>foo-bar', float('inf')), # non-numeric range
         ('', float('inf')),         # empty string

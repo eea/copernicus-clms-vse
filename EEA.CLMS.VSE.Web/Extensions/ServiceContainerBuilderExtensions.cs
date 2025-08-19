@@ -28,6 +28,7 @@ public static class ServiceContainerBuilderExtensions
         builder.Services.AddSingleton<ProductLayerConfigurationParameters>(_ => new ProductLayerConfigurationParameters($"{Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)}/ProductLayerStepConfiguration.json"));
         builder.Services.AddScoped<IProductLayerStepConfigurationService, ProductLayerStepConfigurationService>();
         builder.Services.AddScoped<IValidationJobService, ValidationJobService>();
+        builder.Services.AddScoped<IReportStyleService, ReportStyleService>();
 
         builder.AddActivityMessageServices();
     }
@@ -45,6 +46,7 @@ public static class ServiceContainerBuilderExtensions
         builder.Services.AddKeyedScoped<IFileVerificationService, ValidationDatasetFileVerificationService>(FileType.BlindValidation);
         builder.Services.AddKeyedScoped<IFileVerificationService, ValidationDatasetFileVerificationService>(FileType.PlausibilityValidation);
         builder.Services.AddKeyedScoped<IFileVerificationService, SupportingDocumentationFileVerificationService>(FileType.SupportingDocumentation);
+        builder.Services.AddKeyedScoped<IFileVerificationService, ReportStyleFileVerificationService>(FileType.ReportStyleDocument);
         builder.Services.AddScoped<IGeoPackageFileVerificationService, GeoPackageFileVerificationService>();
         builder.Services.AddScoped<IJsonFileVerificationService, JsonFileVerificationService>();
 

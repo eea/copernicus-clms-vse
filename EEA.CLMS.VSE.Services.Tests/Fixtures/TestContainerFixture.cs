@@ -58,6 +58,12 @@ public class TestContainerFixture : IDisposable
                 .WithNetwork(network)
                 .WithNetworkAliases("s3container", "s3.us-east-1.localhost.localstack.cloud")
 
+                // Wait until S3 service is available and buckets have been created
+                .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Ready."))
+
+                // Disable persistence when running unit tests as it is not required
+                .WithEnvironment("PERSIST_DEFAULT", "0")
+
                 // Build the container configuration.
                 .Build();
 

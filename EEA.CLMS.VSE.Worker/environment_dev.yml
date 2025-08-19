@@ -13,9 +13,12 @@ dependencies:
   - numpy=2.0  # specified version because of issue with shapely, https://github.com/shapely/shapely/issues/2098
   - plottable
   - psycopg2
+  - pypandoc
   - pytest
   - pytest-cov
   - pytest-mock
   - python=3.12
+  - python-docx
   - rasterstats
   - s3fs
+  - tabulate

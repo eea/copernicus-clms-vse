@@ -8,6 +8,7 @@ class FileType(Enum):
     ExtractedPlausibilityValidation = 'extracted_plausibility_validation'
     PlausibilityValidation = 'plausibility_validation'
     OutputCsv = 'output_csv'
+    OutputDocx = 'output_docx'
     OutputPng = 'output_png'
     QCToolOutput = 'qc_tool_output'
 

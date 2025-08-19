@@ -25,7 +25,7 @@ public class JobInputModel : IValidatableObject
 
     public bool IsBinInputRequired { get; set; } = false;
 
-    public List<int> BinBoundaries { get; set; } = new();
+    public List<decimal> BinBoundaries { get; set; } = new();
 
     // The user must enter at least two bin values when bin input is required
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

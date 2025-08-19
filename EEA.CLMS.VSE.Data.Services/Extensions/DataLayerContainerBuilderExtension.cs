@@ -39,5 +39,6 @@ public static class DataLayerContainerBuilderExtension
         builder.Services.AddScoped<IValidationJobRepository, ValidationJobRepository>();
         builder.Services.AddScoped<IValidationStepRepository, ValidationStepRepository>();
         builder.Services.AddScoped<IValidationModuleRepository, ValidationModuleRepository>();
+        builder.Services.AddScoped<IReportStyleRepository, ReportStyleRepository>();
     }
 }

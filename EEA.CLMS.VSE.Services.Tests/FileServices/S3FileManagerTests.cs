@@ -72,20 +72,16 @@ public class S3FileManagerTests
             // two/four/file8
             // three (empty)
 
-            CreateFileManagerFile(fileManager, bucketName, "", "file1");
-            CreateFileManagerFile(fileManager, bucketName, "one", "file2");
-            CreateFileManagerFile(fileManager, bucketName, "one", "file3");
-            CreateFileManagerFile(fileManager, bucketName, "two", "file4");
-            CreateFileManagerFile(fileManager, bucketName, "two/one", "file5");
-            CreateFileManagerFile(fileManager, bucketName, "two/two", "file6");
-            CreateFileManagerFile(fileManager, bucketName, "two/three", "file7");
-            CreateFileManagerFile(fileManager, bucketName, "two/four", "file8");
-            CreateFileManagerFile(fileManager, bucketName, "two", "file9");
-            CreateFileManagerFile(fileManager, bucketName, "", "three/"); // creates an empty file, as a folder (by design in AWS)
-
-            // added a sleep here as there are still minor delays in the AWS APIs
-            // before files are available, despite the calls being async
-            Thread.Sleep(1000);
+            await CreateFileManagerFile(fileManager, bucketName, "", "file1");
+            await CreateFileManagerFile(fileManager, bucketName, "one", "file2");
+            await CreateFileManagerFile(fileManager, bucketName, "one", "file3");
+            await CreateFileManagerFile(fileManager, bucketName, "two", "file4");
+            await CreateFileManagerFile(fileManager, bucketName, "two/one", "file5");
+            await CreateFileManagerFile(fileManager, bucketName, "two/two", "file6");
+            await CreateFileManagerFile(fileManager, bucketName, "two/three", "file7");
+            await CreateFileManagerFile(fileManager, bucketName, "two/four", "file8");
+            await CreateFileManagerFile(fileManager, bucketName, "two", "file9");
+            await CreateFileManagerFile(fileManager, bucketName, "", "three/"); // creates an empty file, as a folder (by design in AWS)
 
             // act
             string[] allBuckets = await fileManager.GetChildContainersAsync(bucketName);
@@ -135,19 +131,15 @@ public class S3FileManagerTests
             // two/four/file8
             // three (empty)
 
-            CreateFileManagerFile(fileManager, bucketName, "", "file1");
-            CreateFileManagerFile(fileManager, bucketName, "one", "file2");
-            CreateFileManagerFile(fileManager, bucketName, "one", "file3");
-            CreateFileManagerFile(fileManager, bucketName, "two", "file4");
-            CreateFileManagerFile(fileManager, bucketName, "two/one", "file5");
-            CreateFileManagerFile(fileManager, bucketName, "two/two", "file6");
-            CreateFileManagerFile(fileManager, bucketName, "two/three", "file7");
-            CreateFileManagerFile(fileManager, bucketName, "two/four", "file8");
-            CreateFileManagerFile(fileManager, bucketName, "", "three/");
-
-            // added a sleep here as there are still minor delays in the AWS APIs
-            // before files are available, despite the calls being async
-            Thread.Sleep(1000);
+            await CreateFileManagerFile(fileManager, bucketName, "", "file1");
+            await CreateFileManagerFile(fileManager, bucketName, "one", "file2");
+            await CreateFileManagerFile(fileManager, bucketName, "one", "file3");
+            await CreateFileManagerFile(fileManager, bucketName, "two", "file4");
+            await CreateFileManagerFile(fileManager, bucketName, "two/one", "file5");
+            await CreateFileManagerFile(fileManager, bucketName, "two/two", "file6");
+            await CreateFileManagerFile(fileManager, bucketName, "two/three", "file7");
+            await CreateFileManagerFile(fileManager, bucketName, "two/four", "file8");
+            await CreateFileManagerFile(fileManager, bucketName, "", "three/");
 
             // act
             var allContainers = new List<string>();
@@ -387,11 +379,10 @@ public class S3FileManagerTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => fileManager.GetFileAsync("", "", ""));
         }
 
-        [Fact(Skip = "Flaky test, to be investigated.")]
+        [Fact]
         [Description("Ensures we are able to retrieve a file from the container")]
         public async void EnsureFileCreated()
         {
-            // arrange
             // arrange
             var logger = _fixture.Create<ILogger<S3FileManager>>();
             var fileManager = new S3FileManager(logger);
@@ -405,10 +396,10 @@ public class S3FileManagerTests
             await fileManager.CreateBucketAsync(bucketName);
 
             // create a file in the root
-            CreateFileManagerFile(fileManager, bucketName, "", "one");
+            await CreateFileManagerFile(fileManager, bucketName, "", "one");
 
             // create a file in a folder
-            CreateFileManagerFile(fileManager, bucketName, "folder", "two");
+            await CreateFileManagerFile(fileManager, bucketName, "folder", "two");
 
             // act
             var fileOne = await fileManager.GetFileAsync(bucketName, "one");

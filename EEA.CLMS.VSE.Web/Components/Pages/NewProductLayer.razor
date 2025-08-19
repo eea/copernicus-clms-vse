@@ -35,6 +35,7 @@
                      @bind-Value="NewProductLayerInput.DisplayName"
                      class="form-select">
             <option value="" disabled selected>-- Select Product Layer --</option> <!-- Placeholder option -->
+            <option value="Building Block Height Model (BBHM)">Building Block Height Model (BBHM)</option>
             <option value="Built Up (IBU)">Built Up (IBU)</option>
             <option value="Built Up Change (IBUC)">Built Up Change (IBUC)</option>
             <option value="CLC Status">CLC Status</option>
@@ -71,7 +72,7 @@
             <option value="Tree Cover Density (TCD)">Tree Cover Density (TCD)</option>
             <option value="Urban Atlas Change">Urban Atlas Change</option>
             <option value="Urban Atlas Status">Urban Atlas Status</option>
-            <option value="Building Block Height Model (BBHM)">Building Block Height Model (BBHM)</option>
+            <option value="Woody Vegetation Layer (WVL)">Woody Vegetation Layer (WVL)</option>
         </InputSelect>
         <small class="form-text text-muted">Choose which product layer is being configured for validation</small>
     </div>
@@ -430,14 +431,10 @@ else
 
             if (inputModel.IsUsingInternalVseService)
             {
-
-                if (!string.IsNullOrEmpty(inputModel.ExternalFileEndpoint) ||
-                    !string.IsNullOrEmpty(inputModel.ExternalBucketName) ||
-                    !string.IsNullOrEmpty(inputModel.ExternalAccessKeyId) ||
-                    !string.IsNullOrEmpty(inputModel.ExternalSecret))
-                {
-                    throw new ArgumentException("External S3 details should not be provided when using internal S3 storage.");
-                }
+                inputModel.ExternalFileEndpoint = string.Empty;
+                inputModel.ExternalBucketName = string.Empty;
+                inputModel.ExternalAccessKeyId = string.Empty;
+                inputModel.ExternalSecret = string.Empty;
             }
             else
             {

@@ -13,6 +13,7 @@ from osgeo import gdal
 import pandas as pd
 from pandas.testing import assert_series_equal
 import pytest
+from rasterio import RasterioIOError
 
 from clms_vse.repo.clmsvse_repo import ClmsVseRepo
 from clms_vse.repo.file_type import FileType
@@ -548,9 +549,23 @@ class TestGroupRastersByProjection:
             ]
         }
 
-        actual = group_rasters_by_projection(rasters)
+        actual = group_rasters_by_projection(rasters, True)
 
         assert actual == expected
+
+    def test_raises_clmsvse_exception_rasterio_io_error_when_external(self, monkeypatch):
+        rasters = ["s3://bucket/raster.tif"]
+
+        def mock_rasterio_open(*args, **kwargs):
+            raise RasterioIOError("HTTP response code: 302")
+
+        monkeypatch.setattr("rasterio.open", mock_rasterio_open)
+
+        with pytest.raises(ClmsVseException) as exc_info:
+            group_rasters_by_projection(rasters, is_using_internal_vse_service=False)
+
+        assert "Error opening raster" in str(exc_info.value)
+        assert "302" in str(exc_info.value)
 
 
 class TestCreateVrtPerProjection:
@@ -692,7 +707,7 @@ class TestMeanExcludingInvalidValues:
 
     @pytest.mark.parametrize('array, expected', test_data_no_invalid)
     def test_returns_correct_mean_value_when_no_values_to_exclude(self, array, expected):
-        actual = mean_excluding_invalid(array, [])
+        actual = mean_excluding_invalid(array, [], 8)
 
         assert actual == expected
 
@@ -707,7 +722,7 @@ class TestMeanExcludingInvalidValues:
         array = numpy.ma.masked_array([[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]],
                                       mask=[[0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 0], [0, 0, 0, 0]])
 
-        actual = mean_excluding_invalid(array, invalid_values)
+        actual = mean_excluding_invalid(array, invalid_values, 8)
 
         assert actual == expected
 
@@ -722,6 +737,6 @@ class TestMeanExcludingInvalidValues:
         array = numpy.ma.masked_array([[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]],
                                       mask=[[0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 0], [0, 0, 0, 0]])
 
-        actual = mean_excluding_invalid(array, invalid_values)
+        actual = mean_excluding_invalid(array, invalid_values, 8)
 
         assert numpy.isnan(actual)

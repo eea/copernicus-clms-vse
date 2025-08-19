@@ -1,0 +1,249 @@
+﻿@page "/newreportstyle"
+@using EEA.CLMS.VSE.Core.Models
+@using EEA.CLMS.VSE.Core.Services
+@using EEA.CLMS.VSE.Web.Components.Entities
+@using EEA.CLMS.VSE.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+@using EEA.CLMS.VSE.Core
+
+@rendermode InteractiveServer
+
+@inject NavigationManager NavigationManager
+@inject IReportStyleService ReportStyleService
+
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Create New Report Style</PageTitle>
+
+<AuthorizeView>
+    <Breadcrumb Segments="_breadcrumbSegments"/>
+
+    <div class="container mt-5 mx-0">
+        <GenericForm TModel="ReportStyleInputModel" Model="NewReportStyleInput"
+                     OnValidSubmit="@StartReportStyleCreation" OnReset="@ResetNewReportStyleForm"
+                     OnCancel="@CancelNewReportStyle" SubmitButtonText="Create new report style"
+                     EnableSubmitButton="@_enableSubmitButton">
+            <FormContent>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="reportStyleName" class="form-label">Report Style Name<span class="text-danger">*</span></label>
+                    </div>
+                    <div class="col-md-9">
+                        <InputText id="reportStyleName" 
+                                   @bind-Value="NewReportStyleInput.Name"
+                                   class="form-control" 
+                                   autocomplete="off" 
+                                   placeholder="Report Style Name"
+                                   @oninput="OnInputChange" />
+                        <ValidationMessage For="() => NewReportStyleInput.Name" class="text-danger"/>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <label for="reportStyleFile" class="form-label">Report Style File<span class="text-danger">*</span></label>
+                    </div>
+                    <div class="col-md-9">
+                        <FileUpload AllowedFileTypes="allowedFileTypes" 
+                                    FileType="FileType.ReportStyleDocument"
+                                    MaxFileSizeInMb="maxFileSizeInMb" 
+                                    OnFileSelected="HandleFileSelected"/>
+                    </div>
+                </div>
+
+            </FormContent>
+        </GenericForm>
+
+        @* A modal to display a confirmation message after report style document creation that redirects to the Report Style page
+        on close *@
+        <GenericModal ModalElementId="@reportStyleConfirmationModalId" @ref="reportStyleConfirmationModalRef"
+                      OnClose="@HandleModalClose" Title="Confirmation">
+            <BodyContent>
+                New report style uploaded successfully
+            </BodyContent>
+        </GenericModal>
+
+        @* A modal to display to ask the user to confirm that the existing report style document will be replaced *@
+        <GenericModal ModalElementId="@reportStyleReplacementConfirmationModalId" @ref="reportStyleReplacementConfirmationModalRef"
+                      Title="Replacement Confirmation">
+            <BodyContent>
+                Uploading a new Report Style will replace the current one in use. 
+                Are you sure you want to upload a new Report Style?
+            </BodyContent>
+
+            <FooterContent>
+                <button class="btn btn-danger" @onclick="ConfirmReplace">Yes, replace</button>
+            </FooterContent>
+        </GenericModal>
+
+        <GenericModal ModalElementId="@errorModalId" @ref="errorModalRef" Title="Error">
+            <BodyContent>
+                @_errorMessage
+            </BodyContent>
+        </GenericModal>
+
+    </div>
+</AuthorizeView>
+
+
+@code {
+
+    [SupplyParameterFromForm]
+    private ReportStyleInputModel NewReportStyleInput { get; set; } = new();
+
+    // Timer to handle debouncing
+    private Timer _debounceTimer;
+
+    // Debounce delay in milliseconds
+    private readonly int _debounceMilliseconds = 300;
+
+    private readonly List<BreadcrumbSegment> _breadcrumbSegments = new()
+    {
+        new BreadcrumbSegment { Name = "Report Style", Uri = "/reportstyle", IsCurrentPage = false },
+        new BreadcrumbSegment { Name = "New", Uri = "/newreportstyle", IsCurrentPage = true }
+    };
+
+    // Error message to display on the error modal
+    private string? _errorMessage;
+
+    private readonly string reportStyleConfirmationModalId = "confirmationModal";
+    private readonly string reportStyleReplacementConfirmationModalId = "replacementConfirmationModal";
+    private readonly string errorModalId = "errorModal";
+
+    private GenericModal? reportStyleConfirmationModalRef;
+    private GenericModal? reportStyleReplacementConfirmationModalRef;
+    private GenericModal? errorModalRef;
+
+    /// Disable the submit button when the user is required to test the S3 connection
+    private bool _enableSubmitButton;
+
+    private readonly string[] allowedFileTypes = { "dotx", "docx" };
+    private readonly int maxFileSizeInMb = 200;
+
+    private string? _fileValidationMessage;
+    private int _selectedFileId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+    }
+
+    private void HandleFileSelected(UploadedFile uploadedFile)
+    {
+        // Ignore file with an ID of 0 as this just represents the default, empty file uploader
+        if (uploadedFile.FileId != 0)
+        {
+            _selectedFileId = uploadedFile.FileId;
+            UpdateSubmitButtonState();
+        }
+    }
+
+    private void OnInputChange(ChangeEventArgs e)
+    {
+        if (_debounceTimer != null)
+        {
+            _debounceTimer.Dispose();
+        }
+
+        _debounceTimer = new Timer(DebounceTimerCallback, e.Value.ToString(), _debounceMilliseconds, Timeout.Infinite);
+    }
+
+    private void DebounceTimerCallback(object state)
+    {
+        InvokeAsync(() =>
+        {
+            NewReportStyleInput.Name = state.ToString();
+            UpdateSubmitButtonState();
+            StateHasChanged();
+        });
+    }
+
+    private void UpdateSubmitButtonState()
+    {
+        _enableSubmitButton = !string.IsNullOrWhiteSpace(NewReportStyleInput.Name) && _selectedFileId != 0;
+    }
+
+    /// <summary>
+    /// Create a new report style, first displaying a confirmation modal if one already exists.
+    /// </summary>
+    private async Task StartReportStyleCreation(ReportStyleInputModel inputModel)
+    {
+        var existingStyle = await ReportStyleService.GetLatestDisplayReportStyle();
+
+        if (existingStyle is not null)
+        {
+            await reportStyleReplacementConfirmationModalRef.ShowModalAsync();
+        }
+        else
+        {
+            await CreateNewReportStyle(inputModel);
+        }
+    }
+
+    private async Task CreateNewReportStyle(ReportStyleInputModel inputModel)
+    {
+        try
+        {
+            var reportStyle = new ReportStyleInputModel
+                {
+                    Name = inputModel.Name,
+                    VseFileId = _selectedFileId
+                };
+
+            await ReportStyleService.CreateNewReportStyle(reportStyle);
+            await reportStyleConfirmationModalRef.ShowModalAsync();
+        }
+        catch (Exception ex)
+        {
+            string errorMessage = ex.Message;
+
+            if (errorModalRef != null)
+            {
+                _errorMessage = errorMessage;
+                await errorModalRef.ShowModalAsync();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Redirect to the main report style page
+    /// </summary>
+    private void CancelNewReportStyle()
+    {
+        NavigationManager.NavigateTo("/reportstyle");
+    }
+
+    /// <summary>
+    /// To be used to reset the form.
+    /// </summary>
+    private void ResetNewReportStyleForm()
+    {
+        NewReportStyleInput = new ReportStyleInputModel();
+        UpdateSubmitButtonState();
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Display modal to confirm report replacement
+    /// </summary>
+    /// <returns></returns>
+    private async Task ConfirmReplace()
+    {
+        await reportStyleReplacementConfirmationModalRef.HideModalAsync();
+
+        if (NewReportStyleInput != null)
+        {
+            await CreateNewReportStyle(NewReportStyleInput);
+        }
+    }
+
+    /// <summary>
+    /// Redirect back to the main report style page when the confirmation modal is closed
+    /// </summary>
+    private void HandleModalClose()
+    {
+        NavigationManager.NavigateTo("/reportstyle");
+    }
+
+}

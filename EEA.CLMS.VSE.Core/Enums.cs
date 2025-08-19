@@ -54,6 +54,8 @@ public enum ProductLayerType
     ContinuousRaster,
     [Description("Categorical Raster")]
     CategoricalRaster,
+    [Description("Categorical Vector")]
+    CategoricalVector,
 }
 
 public enum Status
@@ -96,8 +98,12 @@ public enum FileType
     OutputPng,
     [Description("CSV")]
     OutputCsv,
+    [Description("DOCX")]
+    OutputDocx,
     [Description("Zip")]
-    OutputZip
+    OutputZip,
+    [Description("Report style document")]
+    ReportStyleDocument
 }
 
 public enum S3DatasetLocation
@@ -141,7 +147,7 @@ public enum ActivityType
     JobComplete,
     JobFailed,
     JobAborted
-    
+
 }
 
 public enum ModalSize

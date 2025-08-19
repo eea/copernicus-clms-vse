@@ -21,5 +21,5 @@ public class JobEditInfo
     public List<FileDisplay>? SupportingDocumentation { get; set; }
     public FileDisplay? ValidationReport { get; set; }
 
-    public List<int>? BinBoundaries { get; set; }
+    public List<decimal>? BinBoundaries { get; set; }
 }

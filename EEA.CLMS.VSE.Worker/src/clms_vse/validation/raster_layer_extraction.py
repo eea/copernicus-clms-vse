@@ -30,6 +30,7 @@ import pandas as pd
 import rasterio
 import rasterio.session
 import rasterstats
+from rasterio import RasterioIOError
 from rasterstats.io import Raster, read_features
 from rasterstats.point import geom_xys
 from shapely.geometry import shape
@@ -41,8 +42,6 @@ from clms_vse.repo.product_layer_type import ProductLayerType
 from clms_vse.validation import utils
 from clms_vse.validation.clms_vse_exception import ClmsVseException
 from clms_vse.validation.product_layer import ProductLayer, PRODUCT_LAYER_EXCLUDED_VALUES
-
-PIXEL_NUM_THRESHOLD = 8  # Minimum number of valid values to calculate mean
 
 
 def main(job_id: int, step_id: int) -> tuple[bool, None | str]:
@@ -110,7 +109,9 @@ def main(job_id: int, step_id: int) -> tuple[bool, None | str]:
         with aws_context:
             # Get raster CRS and create dictionary of rasters per CRS
             logger.info("Grouping rasters by projection")
-            rasters_per_projection = group_rasters_by_projection(rasters)
+
+            rasters_per_projection = group_rasters_by_projection(rasters,
+                                                                 product_layer_dataset_access.is_using_internal_vse_service)
 
             # Create a VRT per projection as a VRT can't have multiple projections
             logger.info("Creating temporary virtual rasters")
@@ -207,18 +208,26 @@ def get_product_layer_rasters_in_container(filepath: Path | CloudPath, years: st
     return tif_files
 
 
-def group_rasters_by_projection(rasters: list[str]) -> dict[str, list[str]]:
+def group_rasters_by_projection(rasters: list[str], is_using_internal_vse_service: bool) -> dict[str, list[str]]:
     """
     Get raster projection and create dictionary of raster per projection
     """
     rasters_per_projection = {}
     for raster in rasters:
-        with rasterio.open(raster) as src:
-            crs = src.crs
-            # NOTE: converting to pyproj CRS as rasterio does not always recognise EPSG 3035 from raster
-            projection_name = pyproj.CRS.from_wkt(crs.to_wkt()).name
-            crs_rasters = rasters_per_projection.setdefault(projection_name, [])
-            crs_rasters.append(raster)
+        try:
+            with rasterio.open(raster) as src:
+                crs = src.crs
+                # NOTE: converting to pyproj CRS as rasterio does not always recognise EPSG 3035 from raster
+                projection_name = pyproj.CRS.from_wkt(crs.to_wkt()).name
+                crs_rasters = rasters_per_projection.setdefault(projection_name, [])
+                crs_rasters.append(raster)
+        except RasterioIOError as e:
+            # We only want to display the error to the user if they are able to do something about it
+            # (They are using the external VSE service)
+            if not is_using_internal_vse_service:
+                raise ClmsVseException(f"Error opening raster {raster}: {e}") from e
+            else:
+                raise
 
     return rasters_per_projection
 
@@ -279,21 +288,30 @@ def extract_mean_value_in_polygons(raster: str, validation_gdf: gpd.GeoDataFrame
     Calculate the mean of the 16 values touched by the polygon excluding invalid values
     If the number of valid values is below the threshold, mean value is NaN
     """
+    # Get expected cell count from raster resolution (10m = 16 cells, 5m = 64 cells, 2.5m = 256 cells etc.)
+    with rasterio.open(raster) as src:
+        resolution = src.res
+    if resolution[0] != resolution[1]:
+        raise ClmsVseException(f"Raster cell size is not square {resolution}")
+    expected_num_cells = int((40 / round(resolution[0])) ** 2)
+    pixel_num_threshold = int(expected_num_cells / 2)
+
     # NOTE: Using a negative buffer value of 0.1 as it is unlikely that rasters have a resolution around this value,
     #       otherwise buffer size should be set to some percentage of the grid resolution
     zonal_stats = rasterstats.zonal_stats(validation_gdf.buffer(-0.1), raster, stats='count',
-                                          add_stats={'mean_excluding_invalid': lambda x: mean_excluding_invalid(x, invalid_values)},
+                                          add_stats={'mean_excluding_invalid': lambda x: mean_excluding_invalid(x, invalid_values, pixel_num_threshold)},
                                           all_touched=True)
     stats_df = pd.DataFrame(zonal_stats)
 
     # Check the number of selected cells is correct
-    if (stats_df['count'] > 16).any():
-        raise ClmsVseException(f"Too many values selected: {stats_df['count'].max()}")
+    if (stats_df['count'] > expected_num_cells).any():
+        raise ClmsVseException(f"Too many values selected: {stats_df['count'].max()} - expected maximum {expected_num_cells}")
 
     return stats_df['mean_excluding_invalid']
 
 
-def mean_excluding_invalid(masked_array: numpy.ma.MaskedArray, invalid_values: list[int]) -> float:
+def mean_excluding_invalid(masked_array: numpy.ma.MaskedArray, invalid_values: list[int],
+                           pixel_num_threshold: int) -> float:
     """
     Calculate mean of values in masked array, excluding invalid values.
     If the number of valid values is below the threshold, then return np.nan
@@ -304,7 +322,7 @@ def mean_excluding_invalid(masked_array: numpy.ma.MaskedArray, invalid_values: l
 
     # Mean is not calculated if the number of valid values is below threshold
     valid_count = (~masked_array.mask).sum()
-    if valid_count < PIXEL_NUM_THRESHOLD:
+    if valid_count < pixel_num_threshold:
         return np.nan
 
     return masked_array.mean()

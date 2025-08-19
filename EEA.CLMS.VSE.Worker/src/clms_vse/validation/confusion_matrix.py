@@ -14,10 +14,12 @@ The calculation are based on the following article:
 Equation numbers cited in function docstring refers to the above.
 """
 from collections import Counter
+from decimal import Decimal
 from enum import Enum
 import os
 import re
 import tempfile
+from typing import Union
 
 import numpy as np
 import geopandas
@@ -28,9 +30,10 @@ from plottable import ColumnDefinition, Table
 
 from clms_vse.repo.activity_type import ActivityType
 from clms_vse.repo.clmsvse_repo import ClmsVseRepo
+from clms_vse.validation.confusion_matrix_type import ConfusionMatrixType
 from clms_vse.repo.file_type import FileType, VALIDATION_TYPE_MAPPING
 from clms_vse.repo.product_layer_type import ProductLayerType
-from clms_vse.validation import utils
+from clms_vse.validation import utils, docx_generation
 from clms_vse.validation.clms_vse_exception import ClmsVseException
 from clms_vse.validation.product_layer import ProductLayer, PRODUCT_LAYER_EXCLUDED_VALUES
 from clms_vse.validation.validation_scenario import ValidationScenario, SCENARIO_PARAMETERS_MAPPING
@@ -40,12 +43,6 @@ SAMPLE_STRATA = 'Strata'  # Lowest level of strata should be used for analysis
 STRATA_SAMPLE_SIZE = 'strata_sample_size'
 STRATA_POPULATION_SIZE = 'strata_population_size'
 Z_SCORE = 1.96  # z-score for a 95% confidence interval, margin of error is standard error * z score
-
-
-class ConfusionMatrixType(Enum):
-    Accuracy = 'accuracy'
-    Count = 'count'
-    Weighted = 'weighted'
 
 
 def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -> tuple[bool, None | str]:
@@ -79,6 +76,10 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
     product_layer_name = clms_vse_repo.get_job_product_layer_name(job_id)
     product_layer_type = clms_vse_repo.get_job_product_layer_type(job_id)
 
+    # Get the report style template file
+    logger.info("Retrieving the report style template")
+    report_style_template = clms_vse_repo.get_report_style_template(logger)
+
     # Get excluded values for product layer if defined
     logger.info("Getting excluded values for product layer")
     product_layer = ProductLayer(product_layer_name)
@@ -94,6 +95,9 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
     utils.check_validation_files_are_valid(validation_filepaths.values(), expected_columns)
 
     files_created_num = Counter()
+    report_tables = {}
+    overall_tables = {}
+
     try:
         for file_type, validation_filepath in validation_filepaths.items():
             # Read file
@@ -109,7 +113,7 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
 
             # If categorical data, compile a list of all unique categorical classes in the value and map columns
             all_row_classes = []
-            if product_layer_type == ProductLayerType.CategoricalRaster:
+            if product_layer_type in (ProductLayerType.CategoricalRaster, ProductLayerType.CategoricalVector):
                 all_row_classes = pd.unique(pd.concat([
                     validation_gdf[val_column],
                     validation_gdf[utils.MAP_COLUMN]]
@@ -128,25 +132,69 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
             validation_type = VALIDATION_TYPE_MAPPING[file_type]
 
             if scenario_parameters.group_column is not None:
+                report_tables[validation_type] = {}
                 for group_name, group_validation_gdf in validation_gdf.groupby(scenario_parameters.group_column):
                     logger.info("Processing scenario: %s", group_name)
-                    process_validation_data(clms_vse_repo, job_id, step_id, validation_type, scenario,
-                                            confusion_matrix_type, val_column, scenario_parameters.weight_column,
-                                            group_validation_gdf, group_name, product_layer_name, files_created_num,
-                                            all_row_classes)
+                    result_df = process_validation_data(clms_vse_repo, job_id, step_id, validation_type, scenario,
+                                                        confusion_matrix_type, val_column, scenario_parameters.weight_column,
+                                                        group_validation_gdf, group_name, product_layer_name, files_created_num,
+                                                        all_row_classes)
+                    report_tables[validation_type][group_name] = result_df
+
             else:
-                process_validation_data(clms_vse_repo, job_id, step_id, validation_type, scenario,
-                                        confusion_matrix_type, val_column, scenario_parameters.weight_column,
-                                        validation_gdf, scenario.name, product_layer_name, files_created_num,
-                                        all_row_classes)
+                result_df = process_validation_data(clms_vse_repo, job_id, step_id, validation_type, scenario,
+                                                    confusion_matrix_type, val_column, scenario_parameters.weight_column,
+                                                    validation_gdf, scenario.name, product_layer_name, files_created_num,
+                                                    all_row_classes)
+                report_tables[validation_type] = result_df
 
             # Create a table of overall values for just the accuracy confusion matrix
             if confusion_matrix_type == ConfusionMatrixType.Accuracy:
                 logger.info("Creating overall tables")
-                create_overall_accuracy_table(clms_vse_repo, job_id, step_id, validation_type, scenario,
-                                              confusion_matrix_type, val_column, scenario_parameters.weight_column,
-                                              scenario_parameters.group_column, validation_gdf,
-                                              product_layer_name, files_created_num)
+                overall_tables[validation_type] = create_overall_accuracy_table(clms_vse_repo, job_id, step_id, validation_type, scenario,
+                                                                                confusion_matrix_type, val_column, scenario_parameters.weight_column,
+                                                                                scenario_parameters.group_column, validation_gdf,
+                                                                                product_layer_name, files_created_num)
+
+        # Create report document
+        if confusion_matrix_type == ConfusionMatrixType.Accuracy:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                documents_to_merge = []
+
+                if scenario == ValidationScenario.EEA38:
+                    validation_type = scenario.value
+                    document = docx_generation.create_figure_document(report_tables, scenario, validation_type, confusion_matrix_type, report_style_template, tmp_dir)
+                    documents_to_merge.append(document)
+
+                else:
+                    for key, tables in report_tables.items():
+                        validation_type = key
+                        document = docx_generation.create_figure_document(tables, scenario, validation_type, confusion_matrix_type, report_style_template, tmp_dir)
+                        documents_to_merge.append(document)
+
+                # Create overall report table
+                if confusion_matrix_type == ConfusionMatrixType.Accuracy:
+                    validation_type = 'Overall'
+                    document = docx_generation.create_figure_document(overall_tables, scenario, validation_type, confusion_matrix_type, report_style_template, tmp_dir)
+                    documents_to_merge.append(document)
+
+                # If figure document available, merge together into master document
+                if documents_to_merge:
+                    docx_merged = docx_generation.merge_documents(documents_to_merge)
+
+                    # Save to internal S3 filepath
+                    filepath = utils.create_internal_data_s3_filepath()
+                    docx_merged.save(filepath)
+
+                    # Save to temporary directory for uploading to VSE
+                    tmp_docx_file = os.path.join(tmp_dir, filepath.name)
+                    docx_merged.save(tmp_docx_file)
+
+                    # Upload to VSE
+                    filepath.upload_from(tmp_docx_file)
+                    docx_display_name = f'{FileType.OutputDocx.name}_{job_id}_{scenario.name}_Tables_{confusion_matrix_type.name}.docx'
+                    clms_vse_repo.insert_step_file(step_id, FileType.OutputDocx, filepath, docx_display_name)
+                    files_created_num['docx'] += 1
 
     except:
         # Try-except only to ensure activity for created files is recorded in finally even if step not fully completed
@@ -157,14 +205,14 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
             # Add single activity to record total number of created files
             clms_vse_repo.insert_step_activity(step_id, ActivityType.ObjectCreated,
                                                f'{files_created_num.total()} files created: {files_created_num['csv']} '
-                                               f'CSV, {files_created_num['png']} PNG')
+                                               f'CSV, {files_created_num['png']} PNG, {files_created_num['docx']} DOCX')
 
     logger.info("--- End ---")
 
     return True, None
 
 
-def categorise_columns_into_bins(validation_gdf: geopandas.GeoDataFrame, columns: list[str], bin_boundaries: list[int]
+def categorise_columns_into_bins(validation_gdf: geopandas.GeoDataFrame, columns: list[str], bin_boundaries: list[Union[int, float, Decimal]]
                                  ) -> geopandas.GeoDataFrame:
     """
     Categorises continuous data into bins defined by the provided bin boundaries.
@@ -177,6 +225,13 @@ def categorise_columns_into_bins(validation_gdf: geopandas.GeoDataFrame, columns
     labels = [f'{bin_boundaries[0]}'] + [
         f'>{bins[i]}-{bins[i+1]}' for i in range(1, len(bins) - 1)
     ]
+
+    # pd.cut cannot handle Decimal values in bin boundaries so if the bin boundaries contain any non-integers convert all bins to float
+    if not all(isinstance(b, int) for b in bins):
+        bins = [float(b) for b in bins]
+        logger.debug(f"Converted bins to float: {bins}")
+    else:
+        logger.debug(f"Bins kept as integers: {bins}")
 
     for col in columns:
         bin_result = pd.cut(validation_gdf[col], bins=bins, include_lowest=True)
@@ -210,6 +265,7 @@ def process_validation_data(clms_vse_repo: ClmsVseRepo, job_id: int, step_id: in
 
         create_output_files(result_df, confusion_matrix_type, display_name_base, validation_type, product_layer_name,
                             group_name, clms_vse_repo, files_created_num, step_id)
+        return result_df
 
     elif confusion_matrix_type == ConfusionMatrixType.Count:
         result_df = create_count_confusion_matrix(validation_gdf, val_column)
@@ -223,6 +279,7 @@ def process_validation_data(clms_vse_repo: ClmsVseRepo, job_id: int, step_id: in
 
         create_output_files(result_df, confusion_matrix_type, display_name_base, validation_type, product_layer_name,
                             group_name, clms_vse_repo, files_created_num, step_id)
+        return result_df
 
     elif confusion_matrix_type == ConfusionMatrixType.Weighted:
         result_df = create_weighted_confusion_matrix(validation_gdf, val_column, weight_column)
@@ -236,6 +293,7 @@ def process_validation_data(clms_vse_repo: ClmsVseRepo, job_id: int, step_id: in
 
         create_output_files(result_df, confusion_matrix_type, display_name_base, validation_type, product_layer_name,
                             group_name, clms_vse_repo, files_created_num, step_id)
+        return result_df
 
     else:
         raise ValueError(f"Unexpected confusion matrix type: {confusion_matrix_type}")
@@ -396,16 +454,16 @@ def add_missing_row_classes(result_df: pd.DataFrame, all_row_classes: list,
 
 def sort_accuracy_matrix_label(label: str | int) -> float:
     """
-    Converts a bin label such as '5' or '>10–20' into a float for sorting, using the numeric value or lower bound
+    Converts a bin label such as '5', '5.5', '>10–20' or '>10.5–20' into a float for sorting, using the numeric value or lower bound
     Labels that don’t match an expected pattern are placed at the end
     """
     label_str = str(label)
-    # Match single number, e.g. '5'
-    if re.fullmatch(r'\d+', label_str):
+    # Match single number, e.g. '5' or '0.34'
+    if re.fullmatch(r'\d+(\.\d+)?', label_str):
         return float(label_str)
 
-    # Match ranges e.g. >10–20 and extract the lower bound (10)
-    match = re.match(r'>(\d+)[–-](\d+)', label_str)
+    # Match ranges e.g. >10–20 or >10.5-20.2 and extract the lower bound
+    match = re.match(r'>(\d+(\.\d+)?)[–-](\d+(\.\d+)?)', label_str)
     if match:
         return float(match.group(1))
 
@@ -830,6 +888,8 @@ def create_overall_accuracy_table(clms_vse_repo: ClmsVseRepo, job_id: int, step_
     create_output_files(concatenated_overall_table, confusion_matrix_type,
                         display_name_base, validation_type, product_layer_name, 'Overall',
                         clms_vse_repo, files_created_num, step_id)
+
+    return concatenated_overall_table
 
 
 def coerce_axis_labels_to_int(labels: list) -> list:

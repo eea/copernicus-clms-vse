@@ -4,7 +4,7 @@ import uuid
 
 from cloudpathlib import CloudPath, S3Client
 import fiona
-import geopandas
+import geopandas as gpd
 import pandas as pd
 
 from clms_vse.validation.clms_vse_exception import ClmsVseException
@@ -12,6 +12,8 @@ from clms_vse.validation.clms_vse_exception import ClmsVseException
 INTERNAL_DATA_S3_BUCKET = os.environ['INTERNAL_DATA_S3_BUCKET']
 INTERNAL_PRODUCT_LAYER_S3_BUCKET = os.environ['INTERNAL_PRODUCT_LAYER_S3_BUCKET']
 MAP_COLUMN = 'Map'
+VECTOR_FIELD_TO_EXTRACT = 'code'
+UID_FIELD = 'POINT_ID'
 
 # Primary colours - for use in CLMS
 # NOTE: Colours from CLMS branding document, 
@@ -107,7 +109,7 @@ def check_validation_files_are_valid(validation_filepaths: list[CloudPath | Path
     # Check validation files contain the expected columns for analysis
     for validation_filepath in validation_filepaths:
         # Read validation file header only
-        validation_gdf = geopandas.read_file(validation_filepath, rows=0)
+        validation_gdf = gpd.read_file(validation_filepath, rows=0)
 
         # Check for any missing column
         missing_columns = []

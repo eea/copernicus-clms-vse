@@ -22,7 +22,7 @@ public class ValidationJob
     public DateTime CreatedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
     public string? CreatedBy { get; set; }
-    public int[]? BinBoundaries { get; set; } = null;
+    public decimal[]? BinBoundaries { get; set; } = null;
 
     // Navigation properties
     public ProductLayer ProductLayer { get; set; }
