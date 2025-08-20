@@ -106,14 +106,19 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
             # Remove any rows with excluded values either in Map or Val columns, they should not appear in analysis
             validation_gdf = validation_gdf.loc[(~validation_gdf[[val_column, utils.MAP_COLUMN]].isin(excluded_values)).all(axis=1)]
 
-            # Remove rows with NaNs and convert to int
+            # Remove rows with NaNs
             validation_gdf = validation_gdf.loc[
-                (~validation_gdf[[val_column, utils.MAP_COLUMN]].isna()).all(axis=1)]
-            validation_gdf[[val_column, utils.MAP_COLUMN]] = validation_gdf[[val_column, utils.MAP_COLUMN]].astype(int)
+                (~validation_gdf[[val_column, utils.MAP_COLUMN]].isna()).all(axis=1)
+            ]
 
             # If categorical data, compile a list of all unique categorical classes in the value and map columns
             all_row_classes = []
             if product_layer_type in (ProductLayerType.CategoricalRaster, ProductLayerType.CategoricalVector):
+                # Categorical data can be cast to int
+                validation_gdf[[val_column, utils.MAP_COLUMN]] = (
+                    validation_gdf[[val_column, utils.MAP_COLUMN]].astype(int)
+                )
+
                 all_row_classes = pd.unique(pd.concat([
                     validation_gdf[val_column],
                     validation_gdf[utils.MAP_COLUMN]]
