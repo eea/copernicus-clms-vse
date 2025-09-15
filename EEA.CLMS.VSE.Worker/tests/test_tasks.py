@@ -235,6 +235,17 @@ def main(job_id, step_id):
         mock_clms_vse_repo.insert_step_activity.assert_called_once_with(2, ActivityType.JobStepSkipped,
                                                                         'Skipping step due to previous failure')
 
+    def test_skips_step_and_creates_step_skipped_activity_if_job_aborted(self, mocker):
+        mock_clms_vse_repo = mocker.Mock()
+        mock_clms_vse_repo.get_job_status.return_value = Status.Aborted
+
+        import_module_and_process_task(mock_clms_vse_repo, 4, 2, 'mock_task', 10, {})
+
+        mock_clms_vse_repo.update_step_status.assert_called_once_with(2, Status.Skipped, started_at=mocker.ANY,
+                                                                      ended_at=mocker.ANY)
+        mock_clms_vse_repo.insert_step_activity.assert_called_once_with(2, ActivityType.JobStepSkipped,
+                                                                        'Skipping step due to job being aborted')
+
     def test_sets_job_status_to_started_and_creates_step_started_activity_if_pending(self, mocker,
                                                                                      mock_successful_task):
         mock_clms_vse_repo = mocker.Mock()
@@ -312,6 +323,15 @@ class TestHandleJobFinalisation:
 
         mock_clms_vse_repo.update_job_status.assert_called_once_with(4, Status.Complete)
         mock_clms_vse_repo.insert_job_activity.assert_called_once_with(4, ActivityType.JobComplete)
+
+    def test_takes_no_action_if_job_has_been_aborted(self, mocker):
+        mock_clms_vse_repo = mocker.Mock()
+        mock_clms_vse_repo.check_for_any_failed_step.return_value = False
+
+        handle_job_finalisation(mock_clms_vse_repo, 4, Status.Aborted)
+
+        mock_clms_vse_repo.update_job_status.assert_not_called()
+        mock_clms_vse_repo.insert_job_activity.assert_not_called()
 
 
 class TestHandleStepFailure:

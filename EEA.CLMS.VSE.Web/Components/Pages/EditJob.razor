@@ -76,6 +76,14 @@
                 </div>
             </div>
             <div class="row mb-3">
+                <label class="col-md-4 col-form-label">First Bin Separate</label>
+                <div class="col-md-8">
+                    <select class="form-control light-background" disabled readonly>
+                        <option>@(_firstBinSeparate ? "Yes" : "No")</option>
+                    </select>
+                </div>
+            </div>
+            <div class="row mb-3">
                 <label class="col-md-4 col-form-label">QC Tool Output</label>
                 <div class="col-md-6">
                     <select id="qcToolOutputId" class="form-control light-background" disabled readonly>
@@ -501,6 +509,7 @@
     private string _productLayerDisplayName;
     private string _validationAlgorithmDisplayName;
     private List<decimal>? _binBoundaries;
+    private bool _firstBinSeparate;
     private UploadedFile? _qcToolOutputJsonFile;
     private List<UploadedFile> _supportingDocumentationFiles = new();
     private UploadedFile? _existingUsabilityReportFile;
@@ -578,6 +587,7 @@
         _productLayerDisplayName = jobEditInfo.ProductLayerDisplayName;
         _validationAlgorithmDisplayName = jobEditInfo.ValidationAlgorithmDisplayName;
         _binBoundaries = jobEditInfo.BinBoundaries;
+        _firstBinSeparate = jobEditInfo.IsFirstBinSeparate;
         if (jobEditInfo.QcToolOutputJson != null)
         {
             _qcToolOutputJsonFile = new UploadedFile

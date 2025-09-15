@@ -128,10 +128,11 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
             elif product_layer_type == ProductLayerType.ContinuousRaster:
 
                 bin_boundaries = clms_vse_repo.get_job_bin_boundaries(job_id)
+                is_first_bin_separate = clms_vse_repo.get_job_is_first_bin_separate(job_id)
 
                 # NOTE: leaving `all_rows_classes` empty for continuous datasets as they are all added by construction
                 validation_gdf = categorise_columns_into_bins(validation_gdf, columns=[utils.MAP_COLUMN, val_column],
-                                                              bin_boundaries=bin_boundaries)
+                                                              bin_boundaries=bin_boundaries, is_first_bin_separate=is_first_bin_separate)
 
             # Create confusion matrix per group
             validation_type = VALIDATION_TYPE_MAPPING[file_type]
@@ -162,44 +163,43 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
                                                                                 product_layer_name, files_created_num)
 
         # Create report document
-        if confusion_matrix_type == ConfusionMatrixType.Accuracy:
-            with tempfile.TemporaryDirectory() as tmp_dir:
-                documents_to_merge = []
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            documents_to_merge = []
 
-                if scenario == ValidationScenario.EEA38:
-                    validation_type = scenario.value
-                    document = docx_generation.create_figure_document(report_tables, scenario, validation_type, confusion_matrix_type, report_style_template, tmp_dir)
+            if scenario == ValidationScenario.EEA38:
+                validation_type = scenario.value
+                document = docx_generation.create_figure_document(report_tables, scenario, validation_type, confusion_matrix_type, report_style_template, tmp_dir)
+                documents_to_merge.append(document)
+
+            else:
+                for key, tables in report_tables.items():
+                    validation_type = key
+                    document = docx_generation.create_figure_document(tables, scenario, validation_type, confusion_matrix_type, report_style_template, tmp_dir)
                     documents_to_merge.append(document)
 
-                else:
-                    for key, tables in report_tables.items():
-                        validation_type = key
-                        document = docx_generation.create_figure_document(tables, scenario, validation_type, confusion_matrix_type, report_style_template, tmp_dir)
-                        documents_to_merge.append(document)
+            # Create overall report table
+            if confusion_matrix_type == ConfusionMatrixType.Accuracy:
+                validation_type = 'Overall'
+                document = docx_generation.create_figure_document(overall_tables, scenario, validation_type, confusion_matrix_type, report_style_template, tmp_dir)
+                documents_to_merge.append(document)
 
-                # Create overall report table
-                if confusion_matrix_type == ConfusionMatrixType.Accuracy:
-                    validation_type = 'Overall'
-                    document = docx_generation.create_figure_document(overall_tables, scenario, validation_type, confusion_matrix_type, report_style_template, tmp_dir)
-                    documents_to_merge.append(document)
+            # If figure document available, merge together into master document
+            if documents_to_merge:
+                docx_merged = docx_generation.merge_documents(documents_to_merge)
 
-                # If figure document available, merge together into master document
-                if documents_to_merge:
-                    docx_merged = docx_generation.merge_documents(documents_to_merge)
+                # Save to internal S3 filepath
+                filepath = utils.create_internal_data_s3_filepath()
+                docx_merged.save(filepath)
 
-                    # Save to internal S3 filepath
-                    filepath = utils.create_internal_data_s3_filepath()
-                    docx_merged.save(filepath)
+                # Save to temporary directory for uploading to VSE
+                tmp_docx_file = os.path.join(tmp_dir, filepath.name)
+                docx_merged.save(tmp_docx_file)
 
-                    # Save to temporary directory for uploading to VSE
-                    tmp_docx_file = os.path.join(tmp_dir, filepath.name)
-                    docx_merged.save(tmp_docx_file)
-
-                    # Upload to VSE
-                    filepath.upload_from(tmp_docx_file)
-                    docx_display_name = f'{FileType.OutputDocx.name}_{job_id}_{scenario.name}_Tables_{confusion_matrix_type.name}.docx'
-                    clms_vse_repo.insert_step_file(step_id, FileType.OutputDocx, filepath, docx_display_name)
-                    files_created_num['docx'] += 1
+                # Upload to VSE
+                filepath.upload_from(tmp_docx_file)
+                docx_display_name = f'{FileType.OutputDocx.name}_{job_id}_{scenario.name}_Tables_{confusion_matrix_type.name}.docx'
+                clms_vse_repo.insert_step_file(step_id, FileType.OutputDocx, filepath, docx_display_name)
+                files_created_num['docx'] += 1
 
     except:
         # Try-except only to ensure activity for created files is recorded in finally even if step not fully completed
@@ -217,19 +217,19 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
     return True, None
 
 
-def categorise_columns_into_bins(validation_gdf: geopandas.GeoDataFrame, columns: list[str], bin_boundaries: list[Union[int, float, Decimal]]
-                                 ) -> geopandas.GeoDataFrame:
+def categorise_columns_into_bins(validation_gdf: geopandas.GeoDataFrame,
+                                 columns: list[str],
+                                 bin_boundaries: list[Union[int, float, Decimal]],
+                                 is_first_bin_separate: bool) -> geopandas.GeoDataFrame:
     """
     Categorises continuous data into bins defined by the provided bin boundaries.
+    If is_first_bin_separate is True, the first bin is an equality-only bin for the first boundary.
     Raises a ClmsVseException if any value is outside the bin ranges or fewer than two bins boundaries are provided.
     """
     if len(bin_boundaries) < 2:
         raise ClmsVseException("At least two bin boundaries are required.")
 
-    bins = [-1] + bin_boundaries
-    labels = [f'{bin_boundaries[0]}'] + [
-        f'>{bins[i]}-{bins[i+1]}' for i in range(1, len(bins) - 1)
-    ]
+    bins = [float(b) for b in bin_boundaries]
 
     # pd.cut cannot handle Decimal values in bin boundaries so if the bin boundaries contain any non-integers convert all bins to float
     if not all(isinstance(b, int) for b in bins):
@@ -238,14 +238,36 @@ def categorise_columns_into_bins(validation_gdf: geopandas.GeoDataFrame, columns
     else:
         logger.debug(f"Bins kept as integers: {bins}")
 
-    for col in columns:
-        bin_result = pd.cut(validation_gdf[col], bins=bins, include_lowest=True)
-        if bin_result.isna().any():
-            out_of_range_vals = validation_gdf.loc[bin_result.isna(), col].unique()
-            raise ClmsVseException(f"Column '{col}' contains values outside the bin range: {out_of_range_vals.tolist()}")
+    if is_first_bin_separate:
+        # Make first bin equality-only by creating a tiny bin range
+        epsilon = 1e-8
+        bins_for_cut = [bins[0] - epsilon] + bins
+        labels = [f'{bin_boundaries[0]}'] + [
+            f'>{bin_boundaries[i]}-{bin_boundaries[i + 1]}' for i in range(len(bin_boundaries) - 1)
+        ]
+    else:
+        bins_for_cut = bins
+        labels = [f'>={bin_boundaries[0]}-{bin_boundaries[1]}'] + [
+            f'>{bin_boundaries[i]}-{bin_boundaries[i + 1]}' for i in range(1, len(bin_boundaries) - 1)
+        ]
 
-        # Assign labelled bins
-        validation_gdf[col] = pd.cut(validation_gdf[col], bins=bins, labels=labels, include_lowest=True)
+    for col in columns:
+        cut = pd.cut(
+            validation_gdf[col],
+            bins=bins_for_cut,
+            labels=labels,
+            include_lowest=True,
+            right=True
+        )
+
+        # Raise exception if any value falls outside the bin range
+        if cut.isna().any():
+            out_of_range_vals = validation_gdf.loc[cut.isna(), col].unique()
+            raise ClmsVseException(
+                f"Column '{col}' contains values outside the bin range: {out_of_range_vals.tolist()}"
+            )
+
+        validation_gdf[col] = pd.Categorical(cut, categories=labels, ordered=True)
 
     return validation_gdf
 
@@ -264,8 +286,10 @@ def process_validation_data(clms_vse_repo: ClmsVseRepo, job_id: int, step_id: in
     if confusion_matrix_type == ConfusionMatrixType.Accuracy:
         # Generate accuracies, margin of errors and F-Score
         confusion_matrix_weighted_df = create_weighted_confusion_matrix(validation_gdf, val_column, weight_column)
+        
         result_df = calculate_classes_accuracies(confusion_matrix_weighted_df, validation_gdf, utils.MAP_COLUMN,
                                                  val_column, weight_column)
+        
         result_df = add_missing_row_classes(result_df, all_row_classes, confusion_matrix_type)
 
         create_output_files(result_df, confusion_matrix_type, display_name_base, validation_type, product_layer_name,
@@ -437,7 +461,7 @@ def add_missing_row_classes(result_df: pd.DataFrame, all_row_classes: list,
 
     # If confusion matrix is count / weighted, add missing indexes as columns and sort columns while excluding 'Total'
     elif confusion_matrix_type == ConfusionMatrixType.Count or confusion_matrix_type == ConfusionMatrixType.Weighted:
-        sorted_index = sorted([c for c in result_df.index if c != 'Total']) + ['Total']
+        sorted_index = sorted([c for c in result_df.index if c != 'Total'], key=sort_accuracy_matrix_label) + ['Total']
         for row_value in all_row_classes:
             if row_value not in result_df.columns:
                 result_df[row_value] = None
@@ -467,8 +491,8 @@ def sort_accuracy_matrix_label(label: str | int) -> float:
     if re.fullmatch(r'\d+(\.\d+)?', label_str):
         return float(label_str)
 
-    # Match ranges e.g. >10–20 or >10.5-20.2 and extract the lower bound
-    match = re.match(r'>(\d+(\.\d+)?)[–-](\d+(\.\d+)?)', label_str)
+    # Match ranges e.g. >10–20 or >=10.5-20.2 and extract the lower bound
+    match = re.match(r'(?:>|>=)(\d+(\.\d+)?)[–-](\d+(\.\d+)?)', label_str)
     if match:
         return float(match.group(1))
 

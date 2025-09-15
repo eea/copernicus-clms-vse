@@ -272,6 +272,84 @@
         "Order": 7,
         "FailEntireJobOnStepFailure": false,
         "StepType": "Automatic",
+        "DisplayName": "Count Confusion Matrix (Whole Extent)",
+        "Description": "Generates the count confusion matrix for the whole validation dataset.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "EEA38",
+          "confusion_matrix_type": "count"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 8,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Count Confusion Matrix (BGR)",
+        "Description": "Generates a set of count confusion matrices for each BGR.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "BGR",
+          "confusion_matrix_type": "count"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 9,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Count Confusion Matrix (VA)",
+        "Description": "Generates a set of count confusion matrices for each VA.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "VA",
+          "confusion_matrix_type": "count"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 10,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Weighted Confusion Matrix (Whole Extent)",
+        "Description": "Generates the weighted confusion matrix for the whole validation dataset.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "EEA38",
+          "confusion_matrix_type": "weighted"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 11,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Weighted Confusion Matrix (BGR)",
+        "Description": "Generates a set of weighted confusion matrices for each BGR.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "BGR",
+          "confusion_matrix_type": "weighted"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 12,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
+        "DisplayName": "Weighted Confusion Matrix (VA)",
+        "Description": "Generates a set of weighted confusion matrices for each VA.",
+        "AutomaticTaskName": "validation.confusion_matrix",
+        "AutomaticTaskArguments": {
+          "scenario": "VA",
+          "confusion_matrix_type": "weighted"
+        },
+        "PreventDisable": false
+      },
+      {
+        "Order": 13,
+        "FailEntireJobOnStepFailure": false,
+        "StepType": "Automatic",
         "DisplayName": "Accuracy Table (Whole Extent)",
         "Description": "Generates the accuracy table for the whole validation dataset.",
         "AutomaticTaskName": "validation.confusion_matrix",
@@ -282,7 +360,7 @@
         "PreventDisable": false
       },
       {
-        "Order": 8,
+        "Order": 14,
         "FailEntireJobOnStepFailure": false,
         "StepType": "Automatic",
         "DisplayName": "Accuracy Table (BGR)",
@@ -295,7 +373,7 @@
         "PreventDisable": false
       },
       {
-        "Order": 9,
+        "Order": 15,
         "FailEntireJobOnStepFailure": false,
         "StepType": "Automatic",
         "DisplayName": "Accuracy Table (VA)",
@@ -308,7 +386,7 @@
         "PreventDisable": false
       },
       {
-        "Order": 10,
+        "Order": 16,
         "FailEntireJobOnStepFailure": true,
         "StepType": "Manual",
         "DisplayName": "Product Layer publishing status",
@@ -316,7 +394,7 @@
         "PreventDisable": false
       },
       {
-        "Order": 11,
+        "Order": 17,
         "FailEntireJobOnStepFailure": true,
         "StepType": "Manual",
         "DisplayName": "Accessibility Checks",
@@ -324,7 +402,7 @@
         "PreventDisable": false
       },
       {
-        "Order": 12,
+        "Order": 18,
         "FailEntireJobOnStepFailure": true,
         "StepType": "Manual",
         "DisplayName": "Documentation review",
@@ -332,7 +410,7 @@
         "PreventDisable": false
       },
       {
-        "Order": 13,
+        "Order": 19,
         "FailEntireJobOnStepFailure": true,
         "StepType": "Manual",
         "DisplayName": "Temporal accuracy checks",
@@ -340,7 +418,7 @@
         "PreventDisable": false
       },
       {
-        "Order": 14,
+        "Order": 20,
         "FailEntireJobOnStepFailure": true,
         "StepType": "Manual",
         "DisplayName": "Temporal completeness checks",
@@ -348,7 +426,7 @@
         "PreventDisable": false
       },
       {
-        "Order": 15,
+        "Order": 21,
         "FailEntireJobOnStepFailure": true,
         "StepType": "Manual",
         "DisplayName": "Temporal accuracy logical consistency checks",

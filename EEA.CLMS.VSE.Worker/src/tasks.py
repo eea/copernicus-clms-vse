@@ -66,7 +66,16 @@ def import_module_and_process_task(clms_vse_repo: ClmsVseRepo, job_id: int, step
         handle_job_finalisation(clms_vse_repo, job_id, job_status)
         return
 
-    if job_status == Status.Failed:
+    if job_status == Status.Aborted:
+        # Skip step as job failed
+        logger.info("Setting step as skipped as job has been aborted")
+        step_datetime = datetime.datetime.now()
+        clms_vse_repo.update_step_status(step_id, Status.Skipped, started_at=step_datetime, ended_at=step_datetime)
+        clms_vse_repo.insert_step_activity(step_id, ActivityType.JobStepSkipped,
+                                           'Skipping step due to job being aborted')
+        return
+
+    elif job_status == Status.Failed:
         # Skip step as job failed
         logger.info("Setting step as skipped as job has failed")
         step_datetime = datetime.datetime.now()
@@ -132,13 +141,13 @@ def handle_job_finalisation(clms_vse_repo: ClmsVseRepo, job_id: int, job_status:
     # Check for any failed step
     has_failed_step = clms_vse_repo.check_for_any_failed_step(job_id)
 
-    # Update job status
     if has_failed_step and not job_status == Status.Failed:
         # Set job status to failed
         logger.info("Setting job as failed")
         clms_vse_repo.update_job_status(job_id, Status.Failed)
         clms_vse_repo.insert_job_activity(job_id, ActivityType.JobFailed)
-    elif not has_failed_step:
+
+    elif not has_failed_step and not job_status == Status.Aborted:
         # Set job status to complete
         logger.info("Setting job as complete")
         clms_vse_repo.update_job_status(job_id, Status.Complete)

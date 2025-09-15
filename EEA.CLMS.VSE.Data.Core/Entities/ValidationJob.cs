@@ -23,6 +23,7 @@ public class ValidationJob
     public DateTime? CompletedAt { get; set; }
     public string? CreatedBy { get; set; }
     public decimal[]? BinBoundaries { get; set; } = null;
+    public bool IsFirstBinSeparate { get; set; }
 
     // Navigation properties
     public ProductLayer ProductLayer { get; set; }

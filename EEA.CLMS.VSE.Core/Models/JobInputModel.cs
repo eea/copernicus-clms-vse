@@ -27,6 +27,12 @@ public class JobInputModel : IValidatableObject
 
     public List<decimal> BinBoundaries { get; set; } = new();
 
+    /// <summary>
+    /// Determines whether the first bin boundary should be treated as its own bin
+    /// e.g. "0" or merged into the first range e.g. ">0–10".
+    /// </summary>
+    public bool IsFirstBinSeparate { get; set; } = true;
+
     // The user must enter at least two bin values when bin input is required
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {

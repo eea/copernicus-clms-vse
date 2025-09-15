@@ -112,8 +112,15 @@ def accuracy_df():
 
 
 class TestMain:
-    def test_creates_output_files_for_count_confusion_matrix(self, monkeypatch, mocker, extracted_validation_filepath_categorical,
-                                                             extracted_report_style_template_filepath, tmp_path):
+    test_data_count_confusion_matrix_categorical = [
+        ('EEA38', 3, 2, ('EEA38',)),
+        ('BGR', 7, 4, ('ALP', 'ATL', 'CON')),
+        ('VA', 9, 5, ('BA', 'DEB1', 'FRG0', 'FRG1'))
+    ]
+    @pytest.mark.parametrize('scenario, expected_step_count, expected_file_count, groups', test_data_count_confusion_matrix_categorical)
+    def test_creates_output_files_for_count_confusion_matrix_categorical(self, monkeypatch, mocker, extracted_validation_filepath_categorical,
+                                                                         extracted_report_style_template_filepath, tmp_path, scenario,
+                                                                         expected_step_count, expected_file_count, groups):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_categorical
@@ -140,19 +147,91 @@ class TestMain:
         mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
 
         assert len(list(tmp_path.glob('*'))) == 0
-        main(4, 2, scenario='EEA38', confusion_matrix_type=ConfusionMatrixType.Count.value)
-        assert len(list(tmp_path.glob('*'))) == 1
+        main(4, 2, scenario=scenario, confusion_matrix_type=ConfusionMatrixType.Count.value)
+        assert len(list(tmp_path.glob('*'))) == expected_file_count
 
         # Assert insert records to database
-        mock_insert_step_file.assert_any_call(2, FileType.OutputCsv, mocker.ANY,
-                                              'OutputCsv_4_Blind_EEA38_EEA38_Count.csv')
-        mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
-                                              'OutputPng_4_Blind_EEA38_EEA38_Count.png')
-        mock_insert_step_activity.assert_called_once_with(2, ActivityType.ObjectCreated,
-                                                          f'2 files created: 1 CSV, 1 PNG, 0 DOCX')
+        for group in groups:
+            mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
+                                                  f'OutputPng_4_Blind_{scenario}_{group}_Count.png')
 
-    def test_creates_output_files_for_weighted_confusion_matrix(self, monkeypatch, mocker, extracted_validation_filepath_categorical,
-                                                                extracted_report_style_template_filepath, tmp_path):
+            mock_insert_step_file.assert_any_call(2, FileType.OutputCsv, mocker.ANY,
+                                                  f'OutputCsv_4_Blind_{scenario}_{group}_Count.csv')
+
+            mock_insert_step_file.assert_any_call(2, FileType.OutputDocx, mocker.ANY,
+                                                  f'OutputDocx_4_{scenario}_Tables_Count.docx')
+
+        mock_insert_step_activity.assert_called_once_with(2, ActivityType.ObjectCreated,
+                                                          f'{expected_step_count} files created: {expected_file_count-1} CSV, '
+                                                          f'{expected_file_count-1} PNG, 1 DOCX')
+
+
+    test_data_count_confusion_matrix_continuous = [
+        ('EEA38', 3, 2, ('EEA38',)),
+        ('BGR', 3, 2, ('CON',)),
+        ('VA', 3, 2, ('DEB1',))
+    ]
+    @pytest.mark.parametrize('scenario, expected_step_count, expected_file_count, groups', test_data_count_confusion_matrix_continuous)
+    def test_creates_output_files_for_count_confusion_matrix_continuous(self, monkeypatch, mocker, extracted_validation_filepath_continuous,
+                                                                         extracted_report_style_template_filepath, tmp_path, scenario,
+                                                                         expected_step_count, expected_file_count, groups):
+        def mock_get_job_extracted_validation_files(*args):
+            return {
+                FileType.ExtractedBlindValidation: extracted_validation_filepath_continuous
+            }
+
+        def mock_get_report_style_template(*args):
+            return extracted_report_style_template_filepath
+
+        mocker.patch.object(ClmsVseRepo, 'check_database_connection', return_value=True)
+        monkeypatch.setattr(ClmsVseRepo, 'get_job_extracted_validation_files', mock_get_job_extracted_validation_files)
+        mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='TCD21_Val')
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Tree Cover Density (TCD)')
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.ContinuousRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_job_bin_boundaries',
+                            return_value=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100])
+        mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
+        mocker.patch.object(ClmsVseRepo, 'get_job_is_first_bin_separate', return_value=False)
+        mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
+        mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
+
+        # Mock internal path to get local path
+        # NOTE: mocking with moto to store DataFrame to CSV results in following error: AttributeError: 'MockRawResponse' object has no attribute 'raw_headers'
+        def mock_get_internal_data_s3_path(key):
+            return tmp_path / key
+
+        monkeypatch.setattr(utils, 'get_internal_data_s3_path', mock_get_internal_data_s3_path)
+        mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
+
+        assert len(list(tmp_path.glob('*'))) == 0
+        main(4, 2, scenario=scenario, confusion_matrix_type=ConfusionMatrixType.Count.value)
+        assert len(list(tmp_path.glob('*'))) == expected_file_count
+
+        # Assert insert records to database
+        for group in groups:
+            mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
+                                                  f'OutputPng_4_Blind_{scenario}_{group}_Count.png')
+
+            mock_insert_step_file.assert_any_call(2, FileType.OutputCsv, mocker.ANY,
+                                                  f'OutputCsv_4_Blind_{scenario}_{group}_Count.csv')
+
+            mock_insert_step_file.assert_any_call(2, FileType.OutputDocx, mocker.ANY,
+                                                  f'OutputDocx_4_{scenario}_Tables_Count.docx')
+
+        mock_insert_step_activity.assert_called_once_with(2, ActivityType.ObjectCreated,
+                                                          f'{expected_step_count} files created: {expected_file_count - 1} CSV, '
+                                                          f'{expected_file_count - 1} PNG, 1 DOCX')
+
+
+    test_data_weighted_confusion_matrix_categorical = [
+        ('EEA38', 3, 2, ('EEA38',)),
+        ('BGR', 7, 4, ('ALP', 'ATL', 'CON')),
+        ('VA', 9, 5, ('BA', 'DEB1', 'FRG0', 'FRG1'))
+    ]
+    @pytest.mark.parametrize('scenario, expected_step_count, expected_file_count, groups', test_data_weighted_confusion_matrix_categorical)
+    def test_creates_output_files_for_weighted_confusion_matrix_categorical(self, monkeypatch, mocker, extracted_validation_filepath_categorical,
+                                                                            extracted_report_style_template_filepath, tmp_path, scenario,
+                                                                            expected_step_count, expected_file_count, groups):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_categorical
@@ -179,16 +258,82 @@ class TestMain:
         mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
 
         assert len(list(tmp_path.glob('*'))) == 0
-        main(4, 2, scenario='EEA38', confusion_matrix_type=ConfusionMatrixType.Weighted.value)
-        assert len(list(tmp_path.glob('*'))) == 1
+        main(4, 2, scenario=scenario, confusion_matrix_type=ConfusionMatrixType.Weighted.value)
+        assert len(list(tmp_path.glob('*'))) == expected_file_count
 
         # Assert insert records to database
-        mock_insert_step_file.assert_any_call(2, FileType.OutputCsv, mocker.ANY,
-                                              'OutputCsv_4_Blind_EEA38_EEA38_Weighted.csv')
-        mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
-                                              'OutputPng_4_Blind_EEA38_EEA38_Weighted.png')
+        for group in groups:
+            mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
+                                                  f'OutputPng_4_Blind_{scenario}_{group}_Weighted.png')
+
+            mock_insert_step_file.assert_any_call(2, FileType.OutputCsv, mocker.ANY,
+                                                  f'OutputCsv_4_Blind_{scenario}_{group}_Weighted.csv')
+
+            mock_insert_step_file.assert_any_call(2, FileType.OutputDocx, mocker.ANY,
+                                                  f'OutputDocx_4_{scenario}_Tables_Weighted.docx')
+
         mock_insert_step_activity.assert_called_once_with(2, ActivityType.ObjectCreated,
-                                                          f'2 files created: 1 CSV, 1 PNG, 0 DOCX')
+                                                          f'{expected_step_count} files created: {expected_file_count-1} CSV, '
+                                                          f'{expected_file_count-1} PNG, 1 DOCX')
+
+
+    test_data_weighted_confusion_matrix_continuous = [
+        ('EEA38', 3, 2, ('EEA38',)),
+        ('BGR', 3, 2, ('CON',)),
+        ('VA', 3, 2, ('DEB1',))
+    ]
+    @pytest.mark.parametrize('scenario, expected_step_count, expected_file_count, groups',
+                             test_data_weighted_confusion_matrix_continuous)
+    def test_creates_output_files_for_weighted_confusion_matrix_continuous(self, monkeypatch, mocker, extracted_validation_filepath_continuous,
+                                                                            extracted_report_style_template_filepath, tmp_path, scenario,
+                                                                            expected_step_count, expected_file_count, groups):
+        def mock_get_job_extracted_validation_files(*args):
+            return {
+                FileType.ExtractedBlindValidation: extracted_validation_filepath_continuous
+            }
+
+        def mock_get_report_style_template(*args):
+            return extracted_report_style_template_filepath
+
+        mocker.patch.object(ClmsVseRepo, 'check_database_connection', return_value=True)
+        monkeypatch.setattr(ClmsVseRepo, 'get_job_extracted_validation_files', mock_get_job_extracted_validation_files)
+        mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='TCD21_Val')
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Tree Cover Density (TCD)')
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.ContinuousRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_job_bin_boundaries',
+                            return_value=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100])
+        mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
+        mocker.patch.object(ClmsVseRepo, 'get_job_is_first_bin_separate', return_value=False)
+        mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
+        mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
+
+        # Mock internal path to get local path
+        # NOTE: mocking with moto to store DataFrame to CSV results in following error: AttributeError: 'MockRawResponse' object has no attribute 'raw_headers'
+        def mock_get_internal_data_s3_path(key):
+            return tmp_path / key
+
+        monkeypatch.setattr(utils, 'get_internal_data_s3_path', mock_get_internal_data_s3_path)
+        mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
+
+        assert len(list(tmp_path.glob('*'))) == 0
+        main(4, 2, scenario=scenario, confusion_matrix_type=ConfusionMatrixType.Weighted.value)
+        assert len(list(tmp_path.glob('*'))) == expected_file_count
+
+        # Assert insert records to database
+        for group in groups:
+            mock_insert_step_file.assert_any_call(2, FileType.OutputPng, mocker.ANY,
+                                                  f'OutputPng_4_Blind_{scenario}_{group}_Weighted.png')
+
+            mock_insert_step_file.assert_any_call(2, FileType.OutputCsv, mocker.ANY,
+                                                  f'OutputCsv_4_Blind_{scenario}_{group}_Weighted.csv')
+
+            mock_insert_step_file.assert_any_call(2, FileType.OutputDocx, mocker.ANY,
+                                                  f'OutputDocx_4_{scenario}_Tables_Weighted.docx')
+
+        mock_insert_step_activity.assert_called_once_with(2, ActivityType.ObjectCreated,
+                                                          f'{expected_step_count} files created: {expected_file_count-1} CSV, '
+                                                          f'{expected_file_count-1} PNG, 1 DOCX')
+
 
     test_data_accuracy_categorical = [
         ('EEA38', 5, 3, ('EEA38', 'Overall')),
@@ -269,6 +414,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.ContinuousRaster)
         mocker.patch.object(ClmsVseRepo, 'get_job_bin_boundaries', return_value=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100])
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
+        mocker.patch.object(ClmsVseRepo, 'get_job_is_first_bin_separate', return_value=False)
         mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
         mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
 
@@ -342,7 +488,7 @@ class TestCategoriseColumnsIntoBins:
     ]
 
     @pytest.mark.parametrize('bin_boundaries, expected_vals', test_data)
-    def test_correctly_categorises_numeric_data(self, bin_boundaries, expected_vals):
+    def test_correctly_categorises_numeric_data_first_bin_separate(self, bin_boundaries, expected_vals):
         test_values = [1.75, 56.32, 65.32, 30, 0, 0, 50, 0.1, 75]
 
         value_df = geopandas.GeoDataFrame({
@@ -350,10 +496,53 @@ class TestCategoriseColumnsIntoBins:
             'geometry': [Point(1, 1)] * len(test_values)
         })
 
-        actual = categorise_columns_into_bins(value_df.copy(), columns=['val'], bin_boundaries=bin_boundaries)
+        actual = categorise_columns_into_bins(
+            value_df.copy(),
+            columns=['val'],
+            bin_boundaries=bin_boundaries,
+            is_first_bin_separate=True
+        )
 
         # Convert expected values to Categorical using the same categories and ordering as the actual data
         # Otherwise the assertion will complain that the attributes are different
+        expected = geopandas.GeoDataFrame({
+            'val': pd.Categorical(expected_vals, categories=actual['val'].cat.categories, ordered=True),
+            'geometry': [Point(1, 1)] * len(expected_vals)
+        })
+
+        assert_frame_equal(actual, expected, check_dtype=True)
+
+    test_data_merged = [
+        (
+            [0, 20, 40, 60, 80],
+            ['>=0-20', '>40-60', '>60-80', '>20-40', '>=0-20', '>=0-20', '>40-60', '>=0-20', '>60-80']
+        ),
+        (
+            [0, 10, 30, 50, 80],
+            ['>=0-10', '>50-80', '>50-80', '>10-30', '>=0-10', '>=0-10', '>30-50', '>=0-10', '>50-80']
+        ),
+        (
+            [0, 5, 10, 20, 80],
+            ['>=0-5', '>20-80', '>20-80', '>20-80', '>=0-5', '>=0-5', '>20-80', '>=0-5', '>20-80']
+        )
+    ]
+
+    @pytest.mark.parametrize('bin_boundaries, expected_vals', test_data_merged)
+    def test_correctly_categorises_numeric_data_first_bin_merged(self, bin_boundaries, expected_vals):
+        test_values = [1.75, 56.32, 65.32, 30, 0, 0, 50, 0.1, 75]
+
+        value_df = geopandas.GeoDataFrame({
+            'val': test_values,
+            'geometry': [Point(1, 1)] * len(test_values)
+        })
+
+        actual = categorise_columns_into_bins(
+            value_df.copy(),
+            columns=['val'],
+            bin_boundaries=bin_boundaries,
+            is_first_bin_separate=False
+        )
+
         expected = geopandas.GeoDataFrame({
             'val': pd.Categorical(expected_vals, categories=actual['val'].cat.categories, ordered=True),
             'geometry': [Point(1, 1)] * len(expected_vals)
@@ -370,7 +559,7 @@ class TestCategoriseColumnsIntoBins:
         bin_boundaries = [0, 10, 20]
 
         with pytest.raises(ClmsVseException) as exc_info:
-            categorise_columns_into_bins(gdf, columns=['val'], bin_boundaries=bin_boundaries)
+            categorise_columns_into_bins(gdf, columns=['val'], bin_boundaries=bin_boundaries, is_first_bin_separate=True)
 
         assert "outside the bin range" in str(exc_info.value)
         assert "999" in str(exc_info.value)
@@ -384,7 +573,7 @@ class TestCategoriseColumnsIntoBins:
         bin_boundaries = [0]  # Only one boundary
 
         with pytest.raises(ClmsVseException) as exc_info:
-            categorise_columns_into_bins(gdf, columns=['val'], bin_boundaries=bin_boundaries)
+            categorise_columns_into_bins(gdf, columns=['val'], bin_boundaries=bin_boundaries, is_first_bin_separate=True)
 
         assert "At least two bin boundaries are required." in str(exc_info.value)
 
@@ -397,9 +586,33 @@ class TestCategoriseColumnsIntoBins:
             'geometry': [Point(0, 0)] * len(test_values)
         })
 
-        actual = categorise_columns_into_bins(gdf.copy(), columns=['val'], bin_boundaries=bin_boundaries)
+        actual = categorise_columns_into_bins(gdf.copy(), columns=['val'], bin_boundaries=bin_boundaries, is_first_bin_separate=True)
 
         assert list(actual['val'].cat.categories) == ['0.0', '>0.0-1.5', '>1.5-3.0']
+
+    def test_raises_clms_vse_exception_when_first_bin_separate_and_values_below_first_boundary(self):
+        """Values smaller than the first bin boundary should raise an error when is_first_bin_separate=True."""
+        gdf = geopandas.GeoDataFrame(
+            {'val': [0.5, 1, 5], 'geometry': [Point(0, 0)] * 3}
+        )
+        with pytest.raises(ClmsVseException) as exc:
+            categorise_columns_into_bins(
+                gdf, columns=['val'], bin_boundaries=[1, 10, 20], is_first_bin_separate=True
+            )
+        assert "outside the bin range" in str(exc.value)
+        assert "0.5" in str(exc.value)
+
+    def test_raises_clms_vse_exception_when_no_first_bin_separate_and_values_below_first_boundary(self):
+        """Values smaller than the first bin boundary should raise an error when is_first_bin_separate=False."""
+        gdf = geopandas.GeoDataFrame(
+            {'val': [0.5, 1, 5], 'geometry': [Point(0, 0)] * 3}
+        )
+        with pytest.raises(ClmsVseException) as exc:
+            categorise_columns_into_bins(
+                gdf, columns=['val'], bin_boundaries=[1, 10, 20], is_first_bin_separate=False
+            )
+        assert "outside the bin range" in str(exc.value)
+        assert "0.5" in str(exc.value)
 
 
 class TestProcessValidationData:
@@ -468,7 +681,8 @@ class TestProcessValidationData:
         # Group data into categories
         validation_gdf_continuous = categorise_columns_into_bins(validation_gdf_continuous,
                                                                  columns=(utils.MAP_COLUMN, 'Val'),
-                                                                 bin_boundaries=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100])
+                                                                 bin_boundaries=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+                                                                 is_first_bin_separate=True)
 
         assert len(list(tmp_path.glob('*'))) == 0
         process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38, ConfusionMatrixType.Accuracy,
@@ -938,9 +1152,11 @@ class TestSortAccuracyMatrixLabel:
         (5, 5.0),                   # actual int
         ('0.46', 0.46),             # decimal number
         ('>10-20', 10.0),           # bounds
+        ('>=10-20', 10.0),          # bounds with >=
         ('>0-5', 0.0),              # lower bound 0
         ('>999-1000', 999.0),       # large bounds
         ('>10.5-20.65', 10.5),      # decimal lower bound
+        ('>=10.5-20.65', 10.5),      # decimal lower bound with >=
         ('>5-10.75', 5.0),          # decimal upper bound
         ('random', float('inf')),   # random string
         ('>foo-bar', float('inf')), # non-numeric range

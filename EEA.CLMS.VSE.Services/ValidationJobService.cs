@@ -130,6 +130,7 @@ public class ValidationJobService : IValidationJobService
         }
 
         validationJobEditInfo.BinBoundaries = job.BinBoundaries?.ToList();
+        validationJobEditInfo.IsFirstBinSeparate = job.IsFirstBinSeparate;
 
 
         return validationJobEditInfo;
@@ -153,6 +154,7 @@ public class ValidationJobService : IValidationJobService
         validationJob.JobStatus = Status.Started;
         validationJob.CreatedAt = DateTime.UtcNow;
         validationJob.BinBoundaries = inputModel.BinBoundaries?.Any() == true ? inputModel.BinBoundaries.ToArray() : null;
+        validationJob.IsFirstBinSeparate = inputModel.IsFirstBinSeparate;
 
         var currentUserInfo = await _userService.GetCurrentUserInfo();
         string userId = currentUserInfo.Id;

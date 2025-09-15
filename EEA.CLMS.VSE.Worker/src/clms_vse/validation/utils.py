@@ -30,6 +30,10 @@ CLMS_DARK_DOLPHIN = '#2C85A4'
 CLMS_PURPLE = '#615C9F'
 CLMS_ORANGE = '#FA6E25'
 
+# Report colours
+REPORT_GREEN = '#C6EFCE'
+REPORT_YELLOW = '#FFEB9C'
+REPORT_RED = '#FF0000'
 
 def get_internal_data_s3_path(key: str) -> CloudPath:
     """

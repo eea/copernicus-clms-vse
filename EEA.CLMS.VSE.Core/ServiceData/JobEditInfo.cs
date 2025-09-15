@@ -22,4 +22,10 @@ public class JobEditInfo
     public FileDisplay? ValidationReport { get; set; }
 
     public List<decimal>? BinBoundaries { get; set; }
+
+    /// <summary>
+    /// Determines whether the first bin boundary should be treated as its own bin
+    /// e.g. "0" or merged into the first range e.g. ">0–10".
+    /// </summary>
+    public bool IsFirstBinSeparate { get; set; } = true;
 }

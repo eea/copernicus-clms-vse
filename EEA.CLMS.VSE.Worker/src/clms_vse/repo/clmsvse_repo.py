@@ -365,6 +365,24 @@ class ClmsVseRepo(DbRepo):
 
         return results.iloc[0, 0]
 
+    def get_job_is_first_bin_separate(self, job_id: int) -> bool:
+        """
+        Get the IsFirstBinSeparate boolean for the specified job ID
+        """
+        query = """
+            SELECT
+                j.is_first_bin_separate
+                
+            FROM validation_job AS j
+            
+            WHERE j.validation_job_id = %s
+        """
+        values = (job_id,)
+
+        results = self.execute_select(query, values)
+
+        return bool(results.iloc[0, 0])
+
     def get_job_validation_files(self, job_id: int) -> dict[FileType, CloudPath]:
         """
         Get the job validation filepaths for both blind and plausibility validations for the specified job ID
