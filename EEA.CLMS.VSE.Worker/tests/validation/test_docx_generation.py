@@ -225,7 +225,7 @@ class TestAppendScenarioGroupDfs:
         }, index=pd.Series([1, 2, 3, 4], dtype='int64', name='Map'))
 
         # Act
-        actual = append_scenario_group_dfs(df_dict, ValidationScenario.BGR)
+        actual = append_scenario_group_dfs(df_dict, ValidationScenario.BGR, ConfusionMatrixType.Accuracy)
 
         # Assert
         assert_frame_equal(expected, actual)
@@ -252,7 +252,7 @@ class TestAppendScenarioGroupDfs:
         }, index=pd.Series([1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4], dtype='int64', name='Map'))
 
         # Act
-        actual = append_scenario_group_dfs(df_dict, ValidationScenario.BGR)
+        actual = append_scenario_group_dfs(df_dict, ValidationScenario.BGR, ConfusionMatrixType.Accuracy)
 
         # Assert
         assert_frame_equal(expected, actual)

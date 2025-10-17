@@ -6,6 +6,7 @@ import pandas as pd
 
 from clms_vse.repo.activity_type import ActivityType
 from clms_vse.repo.db_repo import DbRepo
+from clms_vse.repo.estimator_method import EstimatorMethod
 from clms_vse.repo.file_type import FileType
 from clms_vse.repo.product_layer_type import ProductLayerType
 from clms_vse.repo.status import Status
@@ -312,6 +313,27 @@ class ClmsVseRepo(DbRepo):
         results = self.execute_select(query, values)
 
         return results.iloc[0, 0]
+
+    def get_job_product_estimator_method(self, job_id: int) -> EstimatorMethod:
+        """
+        Get the product estimated method for the specified job ID
+        """
+        query = """
+            SELECT
+                p.estimator_method
+
+            FROM validation_job AS j
+
+            LEFT JOIN product_layer AS p
+                USING (product_layer_id)
+
+            WHERE j.validation_job_id = %s
+        """
+        values = (job_id,)
+
+        results = self.execute_select(query, values)
+
+        return EstimatorMethod(results.iloc[0, 0])
 
     def get_report_style_template(self, logger):
         """

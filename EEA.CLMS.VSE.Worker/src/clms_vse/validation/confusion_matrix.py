@@ -2,16 +2,19 @@
 Create confusion matrices for validation data
 
 The scenario defines how the results are aggregated, e.g. EEA38 returns results for whole dataset,
-BGR for each Biological region, VA for each Validation Area.
+BGR for each Biogeographical region, VA for each Validation Area.
 
 The confusion matrix type defines the output type, e.g. either confusion matrix for counts,
 weighted confusion matrix or accuracy table.
 
-The calculation are based on the following article:
+The calculation are based on the following articles:
     Stephen V. Stehman (2014) Estimating area and map accuracy for stratified
-    random sampling when the strata are different from the map classes, International Journal of
-    Remote Sensing, 35:13, 4923-4939, DOI: 10.1080/01431161.2014.930207
-Equation numbers cited in function docstring refers to the above.
+        random sampling when the strata are different from the map classes, International Journal of
+        Remote Sensing, 35:13, 4923-4939, DOI: 10.1080/01431161.2014.930207,
+    Olofsson et al. (2014) Good practices for estimating area and assessing accuracy of land change, Remote Sensing
+        of Environment, 148, 42-57, DOI: 10.1016/j.rse.2024.02.015
+
+Equation numbers cited in function docstring refer to the above.
 """
 from collections import Counter
 from decimal import Decimal
@@ -31,6 +34,7 @@ from plottable import ColumnDefinition, Table
 from clms_vse.repo.activity_type import ActivityType
 from clms_vse.repo.clmsvse_repo import ClmsVseRepo
 from clms_vse.validation.confusion_matrix_type import ConfusionMatrixType
+from clms_vse.repo.estimator_method import EstimatorMethod
 from clms_vse.repo.file_type import FileType, VALIDATION_TYPE_MAPPING
 from clms_vse.repo.product_layer_type import ProductLayerType
 from clms_vse.validation import utils, docx_generation
@@ -75,6 +79,10 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
     logger.info("Retrieving the product layer name and type from database")
     product_layer_name = clms_vse_repo.get_job_product_layer_name(job_id)
     product_layer_type = clms_vse_repo.get_job_product_layer_type(job_id)
+
+    # Get the product estimator type
+    logger.info("Retrieving the product statistical estimator method from database")
+    estimator_method = clms_vse_repo.get_job_product_estimator_method(job_id)
 
     # Get the report style template file
     logger.info("Retrieving the report style template")
@@ -132,7 +140,8 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
 
                 # NOTE: leaving `all_rows_classes` empty for continuous datasets as they are all added by construction
                 validation_gdf = categorise_columns_into_bins(validation_gdf, columns=[utils.MAP_COLUMN, val_column],
-                                                              bin_boundaries=bin_boundaries, is_first_bin_separate=is_first_bin_separate)
+                                                              bin_boundaries=bin_boundaries,
+                                                              is_first_bin_separate=is_first_bin_separate)
 
             # Create confusion matrix per group
             validation_type = VALIDATION_TYPE_MAPPING[file_type]
@@ -142,25 +151,30 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
                 for group_name, group_validation_gdf in validation_gdf.groupby(scenario_parameters.group_column):
                     logger.info("Processing scenario: %s", group_name)
                     result_df = process_validation_data(clms_vse_repo, job_id, step_id, validation_type, scenario,
-                                                        confusion_matrix_type, val_column, scenario_parameters.weight_column,
-                                                        group_validation_gdf, group_name, product_layer_name, files_created_num,
-                                                        all_row_classes)
+                                                        confusion_matrix_type, val_column,
+                                                        scenario_parameters.weight_column, group_validation_gdf,
+                                                        group_name, product_layer_name, files_created_num,
+                                                        all_row_classes, estimator_method)
                     report_tables[validation_type][group_name] = result_df
 
             else:
                 result_df = process_validation_data(clms_vse_repo, job_id, step_id, validation_type, scenario,
                                                     confusion_matrix_type, val_column, scenario_parameters.weight_column,
                                                     validation_gdf, scenario.name, product_layer_name, files_created_num,
-                                                    all_row_classes)
+                                                    all_row_classes, estimator_method)
                 report_tables[validation_type] = result_df
 
             # Create a table of overall values for just the accuracy confusion matrix
             if confusion_matrix_type == ConfusionMatrixType.Accuracy:
                 logger.info("Creating overall tables")
-                overall_tables[validation_type] = create_overall_accuracy_table(clms_vse_repo, job_id, step_id, validation_type, scenario,
-                                                                                confusion_matrix_type, val_column, scenario_parameters.weight_column,
-                                                                                scenario_parameters.group_column, validation_gdf,
-                                                                                product_layer_name, files_created_num)
+                overall_tables[validation_type] = create_overall_accuracy_table(clms_vse_repo, job_id, step_id,
+                                                                                validation_type, scenario,
+                                                                                confusion_matrix_type, val_column,
+                                                                                scenario_parameters.weight_column,
+                                                                                scenario_parameters.group_column,
+                                                                                validation_gdf, product_layer_name,
+                                                                                files_created_num, estimator_method,
+                                                                                all_row_classes)
 
         # Create report document
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -217,10 +231,9 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
     return True, None
 
 
-def categorise_columns_into_bins(validation_gdf: geopandas.GeoDataFrame,
-                                 columns: list[str],
-                                 bin_boundaries: list[Union[int, float, Decimal]],
-                                 is_first_bin_separate: bool) -> geopandas.GeoDataFrame:
+def categorise_columns_into_bins(validation_gdf: geopandas.GeoDataFrame, columns: list[str],
+                                 bin_boundaries: list[Union[int, float, Decimal]], is_first_bin_separate: bool
+                                 ) -> geopandas.GeoDataFrame:
     """
     Categorises continuous data into bins defined by the provided bin boundaries.
     If is_first_bin_separate is True, the first bin is an equality-only bin for the first boundary.
@@ -275,7 +288,8 @@ def categorise_columns_into_bins(validation_gdf: geopandas.GeoDataFrame,
 def process_validation_data(clms_vse_repo: ClmsVseRepo, job_id: int, step_id: int, validation_type: str,
                             scenario: ValidationScenario, confusion_matrix_type: ConfusionMatrixType, val_column: str,
                             weight_column: str, validation_gdf: geopandas.GeoDataFrame, group_name: str | None,
-                            product_layer_name: str, files_created_num: Counter, all_row_classes: list):
+                            product_layer_name: str, files_created_num: Counter, all_row_classes: list,
+                            estimator_method: EstimatorMethod) -> pd.DataFrame:
     """
     Process validation data to generate confusion matrix tables and plots
     """
@@ -284,45 +298,55 @@ def process_validation_data(clms_vse_repo: ClmsVseRepo, job_id: int, step_id: in
 
     # Create confusion matrices
     if confusion_matrix_type == ConfusionMatrixType.Accuracy:
-        # Generate accuracies, margin of errors and F-Score
+        # Generate count confusion matrix
+        confusion_matrix_count_df = create_count_confusion_matrix(validation_gdf, val_column)
+        confusion_matrix_count_df = add_missing_classes(confusion_matrix_count_df, all_row_classes,
+                                                        ConfusionMatrixType.Count)
+
+        # Generate weighted confusion matrix
         confusion_matrix_weighted_df = create_weighted_confusion_matrix(validation_gdf, val_column, weight_column)
-        
-        result_df = calculate_classes_accuracies(confusion_matrix_weighted_df, validation_gdf, utils.MAP_COLUMN,
-                                                 val_column, weight_column)
-        
-        result_df = add_missing_row_classes(result_df, all_row_classes, confusion_matrix_type)
+        confusion_matrix_weighted_df = add_missing_classes(confusion_matrix_weighted_df, all_row_classes,
+                                                           ConfusionMatrixType.Weighted)
+
+        # Generate accuracies, margin of errors and F-Score
+        result_df = calculate_classes_accuracies(confusion_matrix_weighted_df, confusion_matrix_count_df, validation_gdf,
+                                                 utils.MAP_COLUMN, val_column, weight_column, estimator_method)
 
         create_output_files(result_df, confusion_matrix_type, display_name_base, validation_type, product_layer_name,
                             group_name, clms_vse_repo, files_created_num, step_id)
         return result_df
 
     elif confusion_matrix_type == ConfusionMatrixType.Count:
-        result_df = create_count_confusion_matrix(validation_gdf, val_column)
-        result_df = add_missing_row_classes(result_df, all_row_classes, confusion_matrix_type)
+        # Generate count confusion matrix
+        confusion_matrix_count_df = create_count_confusion_matrix(validation_gdf, val_column)
+        confusion_matrix_count_df = add_missing_classes(confusion_matrix_count_df, all_row_classes,
+                                                        ConfusionMatrixType.Count)
 
         # We want to include both accuracies at the bottom of the count confusion matrix
-        accuracy_df = calculate_classes_accuracies(result_df, validation_gdf, utils.MAP_COLUMN, val_column,
-                                                   weight_column)
-        result_df.loc['producer_accuracy'] = accuracy_df['producer_accuracy']
-        result_df.loc['user_accuracy'] = accuracy_df['user_accuracy']
+        confusion_matrix_count_df.loc['producer_accuracy'] = confusion_matrix_count_df.loc[:, confusion_matrix_count_df.columns != TOTAL_COLUMN].apply(
+            lambda col: calculate_accuracy(col))
+        confusion_matrix_count_df.loc['user_accuracy'] = confusion_matrix_count_df.loc[confusion_matrix_count_df.index != TOTAL_COLUMN].apply(
+            lambda row: calculate_accuracy(row), axis=1)
 
-        create_output_files(result_df, confusion_matrix_type, display_name_base, validation_type, product_layer_name,
-                            group_name, clms_vse_repo, files_created_num, step_id)
-        return result_df
+        create_output_files(confusion_matrix_count_df, confusion_matrix_type, display_name_base, validation_type,
+                            product_layer_name, group_name, clms_vse_repo, files_created_num, step_id)
+        return confusion_matrix_count_df
 
     elif confusion_matrix_type == ConfusionMatrixType.Weighted:
-        result_df = create_weighted_confusion_matrix(validation_gdf, val_column, weight_column)
-        result_df = add_missing_row_classes(result_df, all_row_classes, confusion_matrix_type)
+        # Generate weighted confusion matrix
+        confusion_matrix_weighted_df = create_weighted_confusion_matrix(validation_gdf, val_column, weight_column)
+        confusion_matrix_weighted_df = add_missing_classes(confusion_matrix_weighted_df, all_row_classes,
+                                                           ConfusionMatrixType.Weighted)
 
         # We want to include both accuracies at the bottom of the weighted confusion matrix
-        accuracy_df = calculate_classes_accuracies(result_df, validation_gdf, utils.MAP_COLUMN, val_column,
-                                                   weight_column)
-        result_df.loc['producer_accuracy'] = accuracy_df['producer_accuracy']
-        result_df.loc['user_accuracy'] = accuracy_df['user_accuracy']
+        confusion_matrix_weighted_df.loc['producer_accuracy'] = confusion_matrix_weighted_df.loc[:, confusion_matrix_weighted_df.columns != TOTAL_COLUMN].apply(
+            lambda col: calculate_accuracy(col))
+        confusion_matrix_weighted_df.loc['user_accuracy'] = confusion_matrix_weighted_df.loc[confusion_matrix_weighted_df.index != TOTAL_COLUMN].apply(
+            lambda row: calculate_accuracy(row), axis=1)
 
-        create_output_files(result_df, confusion_matrix_type, display_name_base, validation_type, product_layer_name,
-                            group_name, clms_vse_repo, files_created_num, step_id)
-        return result_df
+        create_output_files(confusion_matrix_weighted_df, confusion_matrix_type, display_name_base, validation_type,
+                            product_layer_name, group_name, clms_vse_repo, files_created_num, step_id)
+        return confusion_matrix_weighted_df
 
     else:
         raise ValueError(f"Unexpected confusion matrix type: {confusion_matrix_type}")
@@ -354,29 +378,49 @@ def create_weighted_confusion_matrix(validation_gdf: geopandas.GeoDataFrame, val
     return confusion_matrix_weighted_df
 
 
-def calculate_classes_accuracies(confusion_matrix_weighted_df: pd.DataFrame, validation_gdf: geopandas.GeoDataFrame,
-                                 map_column: str, val_column: str, weight_column: str
-                                 ) -> pd.DataFrame:
+def calculate_classes_accuracies(confusion_matrix_weighted_df: pd.DataFrame, confusion_matrix_count_df: pd.DataFrame,
+                                 validation_gdf: geopandas.GeoDataFrame, map_column: str, val_column: str,
+                                 weight_column: str, estimator_method: EstimatorMethod) -> pd.DataFrame:
     """
     Calculate user and producer accuracies, confidence intervals and F1 scores for classes
     """
     accuracy_df = pd.DataFrame()
 
+    # Calculate user accuracy
     accuracy_df['user_accuracy'] = confusion_matrix_weighted_df.loc[confusion_matrix_weighted_df.index != TOTAL_COLUMN].apply(
         lambda row: calculate_accuracy(row), axis=1)
     has_user_accuracy = accuracy_df['user_accuracy'] > 0
-    accuracy_df.loc[has_user_accuracy, 'user_accuracy_margin_of_error'] = accuracy_df.loc[has_user_accuracy].apply(
-        lambda row: calculate_accuracy_standard_error(validation_gdf, row['user_accuracy'],
-                                                      confusion_matrix_weighted_df.at[row.name, TOTAL_COLUMN], row.name,
-                                                      map_column, map_column, val_column, weight_column), axis=1) * Z_SCORE
 
+    if estimator_method == EstimatorMethod.RatioEstimator:
+        accuracy_df.loc[has_user_accuracy, 'user_accuracy_margin_of_error'] = accuracy_df.loc[has_user_accuracy].apply(
+            lambda row: calculate_accuracy_standard_error_ratio_estimator(validation_gdf, row['user_accuracy'],
+                                                                          confusion_matrix_weighted_df.at[row.name, TOTAL_COLUMN],
+                                                                          row.name, map_column, map_column, val_column,
+                                                                          weight_column), axis=1) * Z_SCORE
+
+    elif estimator_method == EstimatorMethod.StratifiedEstimator:
+        accuracy_df.loc[has_user_accuracy, 'user_accuracy_margin_of_error'] = accuracy_df.loc[has_user_accuracy].apply(
+            lambda row: calculate_accuracy_standard_error_stratified_estimator(confusion_matrix_weighted_df,
+                                                                               confusion_matrix_count_df, row.name,
+                                                                               is_producer=False), axis=1) * Z_SCORE
+
+    # Calculate producer accuracy
     accuracy_df['producer_accuracy'] = confusion_matrix_weighted_df.loc[:, confusion_matrix_weighted_df.columns != TOTAL_COLUMN].apply(
         lambda col: calculate_accuracy(col))
     has_producer_accuracy = accuracy_df['producer_accuracy'] > 0
-    accuracy_df.loc[has_producer_accuracy, 'producer_accuracy_margin_of_error'] = accuracy_df.loc[has_producer_accuracy].apply(
-        lambda row: calculate_accuracy_standard_error(validation_gdf, row['producer_accuracy'],
-                                                      confusion_matrix_weighted_df.at[TOTAL_COLUMN, row.name], row.name,
-                                                      val_column, map_column, val_column, weight_column), axis=1) * Z_SCORE
+
+    if estimator_method == EstimatorMethod.RatioEstimator:
+        accuracy_df.loc[has_producer_accuracy, 'producer_accuracy_margin_of_error'] = accuracy_df.loc[has_producer_accuracy].apply(
+            lambda row: calculate_accuracy_standard_error_ratio_estimator(validation_gdf, row['producer_accuracy'],
+                                                                          confusion_matrix_weighted_df.at[TOTAL_COLUMN, row.name],
+                                                                          row.name, val_column, map_column, val_column,
+                                                                          weight_column), axis=1) * Z_SCORE
+
+    elif estimator_method == EstimatorMethod.StratifiedEstimator:
+        accuracy_df.loc[has_producer_accuracy, 'producer_accuracy_margin_of_error'] = accuracy_df.loc[has_producer_accuracy].apply(
+            lambda row: calculate_accuracy_standard_error_stratified_estimator(confusion_matrix_weighted_df,
+                                                                               confusion_matrix_count_df, row.name,
+                                                                               is_producer=True), axis=1) * Z_SCORE
 
     accuracy_df['f1_score'] = 2 * accuracy_df['user_accuracy'] * accuracy_df['producer_accuracy'] / (
                 accuracy_df['user_accuracy'] + accuracy_df['producer_accuracy'])
@@ -390,14 +434,19 @@ def calculate_accuracy(values: pd.Series) -> float:
     """
     class_value = values.name
     if class_value in values.index:
-        return values.at[class_value] / values.at[TOTAL_COLUMN]
+        total = values.at[TOTAL_COLUMN]
+        if total > 0:
+            return values.at[class_value] / values.at[TOTAL_COLUMN]
+        else:
+            return np.nan
     else:
         return 0
 
 
-def calculate_accuracy_standard_error(validation_gdf: pd.DataFrame, accuracy: float, class_total_weights: float,
-                                      class_value: int, accuracy_value_column: str, map_column: str, val_column: str,
-                                      weight_column: str) -> float:
+def calculate_accuracy_standard_error_ratio_estimator(validation_gdf: pd.DataFrame, accuracy: float,
+                                                      class_total_weights: float, class_value: int,
+                                                      accuracy_value_column: str, map_column: str, val_column: str,
+                                                      weight_column: str) -> float:
     """
     Calculate standard error for given accuracy using the definition of the variance estimator for ratios, equation (28)
     in Stehman (2014). The finite population correction (fpc) term has been removed from the calculation as the sampling
@@ -430,6 +479,57 @@ def calculate_accuracy_standard_error(validation_gdf: pd.DataFrame, accuracy: fl
     return standard_error
 
 
+def calculate_accuracy_standard_error_stratified_estimator(confusion_matrix_weighted_df: pd.DataFrame,
+                                                           confusion_matrix_count_df: pd.DataFrame,
+                                                           row_name: str | int, is_producer: bool) -> float:
+    """
+    Calculate standard error for user/producer accuracy using formulas (6) and (7) from Olofsson et al. (2014)
+    """
+    # Calculate user accuracy, variance and standard error
+    num_samples = confusion_matrix_count_df.at[row_name, TOTAL_COLUMN]
+    user_accuracy = calculate_accuracy(confusion_matrix_weighted_df.loc[row_name, :])
+    if num_samples > 1:
+        user_variance = user_accuracy * (1 - user_accuracy) / (num_samples - 1)
+    else:
+        user_variance = np.nan
+    standard_error = user_variance ** 0.5
+
+    # Continue to calculate producer accuracy if required, using user accuracy values
+    if is_producer:
+        # Retrieve the weighting of the row class from the validation table
+        producer_accuracy = calculate_accuracy(confusion_matrix_weighted_df.loc[:, row_name])
+
+        # Get the map population of strata (Nj. in Olofsson)
+        # NOTE: equivalent to the total column in the weighted confusion matrix
+        map_populations = confusion_matrix_weighted_df.loc[confusion_matrix_weighted_df.index != TOTAL_COLUMN, TOTAL_COLUMN].to_dict()
+
+        # Estimate the reference population of strata (^N.j in Olofsson) and calculate right sum
+        reference_population = 0
+        addend = 0
+        for strata, map_population in map_populations.items():
+            n_ij = confusion_matrix_count_df.at[strata, row_name]
+            n_idot = confusion_matrix_count_df.at[strata, TOTAL_COLUMN]
+
+            # Ignore class with 1 or less sample
+            if n_idot <= 1:
+                continue
+
+            reference_population += map_population * n_ij / n_idot
+            if strata != row_name:
+                addend += map_population**2 * n_ij / n_idot * (1 - n_ij/n_idot) / (n_idot-1)
+
+        # Calculate producer's accuracy variance
+        if reference_population > 0:
+            producer_variance = 1 / reference_population**2 * (map_populations[row_name]**2 * (1-producer_accuracy)**2 * user_variance +
+                                                               producer_accuracy**2 * addend)
+        else:
+            producer_variance = np.nan
+
+        standard_error = producer_variance ** 0.5
+
+    return standard_error
+
+
 def calculate_stratum_indicator_sample_variance(indicator: pd.Series) -> float:
     """
     Calculate the stratum indicator sample variance as defined by equation (26) in Stehman (2014)
@@ -444,8 +544,8 @@ def calculate_stratum_covariance(y_indicator: pd.Series, x_indicator: pd.Series)
     return ((y_indicator - y_indicator.mean()) * (x_indicator - x_indicator.mean()) / (len(y_indicator) - 1)).sum()
 
 
-def add_missing_row_classes(result_df: pd.DataFrame, all_row_classes: list,
-                            confusion_matrix_type: ConfusionMatrixType) -> pd.DataFrame:
+def add_missing_classes(result_df: pd.DataFrame, all_row_classes: list,
+                        confusion_matrix_type: ConfusionMatrixType) -> pd.DataFrame:
     """
     Adds any categorical class rows that were not obtained during raster value extraction
     """
@@ -501,14 +601,23 @@ def sort_accuracy_matrix_label(label: str | int) -> float:
 
 
 def calculate_overall_accuracy_and_margin_of_error(confusion_matrix_weighted_df: pd.DataFrame,
+                                                   confusion_matrix_count_df: pd.DataFrame,
                                                    validation_gdf: pd.DataFrame, map_column: str, val_column: str,
-                                                   weight_column: str) -> pd.DataFrame:
+                                                   weight_column: str, estimator_method: EstimatorMethod
+                                                   ) -> pd.DataFrame:
     """
     Calculate overall accuracy and margin of error and return in a DataFrame
     """
     overall_accuracy = calculate_overall_accuracy(confusion_matrix_weighted_df)
-    overall_accuracy_margin_of_error = calculate_overall_accuracy_standard_error(validation_gdf, map_column, val_column,
-                                                                                 weight_column) * Z_SCORE
+
+    if estimator_method == EstimatorMethod.RatioEstimator:
+        overall_accuracy_margin_of_error = calculate_overall_accuracy_standard_error_ratio_estimator(validation_gdf, map_column,
+                                                                                                     val_column, weight_column) * Z_SCORE
+    elif estimator_method == EstimatorMethod.StratifiedEstimator:
+        overall_accuracy_margin_of_error = calculate_overall_accuracy_standard_error_stratified_estimator(confusion_matrix_weighted_df,
+                                                                                                          confusion_matrix_count_df) * Z_SCORE
+    else:
+        raise ValueError(f"Unexpected estimator method: {estimator_method}")
 
     return pd.DataFrame({
         'overall_accuracy': [overall_accuracy],
@@ -532,8 +641,8 @@ def calculate_overall_accuracy(confusion_matrix_weighted_df: pd.DataFrame) -> fl
     return overall_accuracy
 
 
-def calculate_overall_accuracy_standard_error(validation_gdf: pd.DataFrame, map_column: str, val_column: str,
-                                              weight_column: str) -> float:
+def calculate_overall_accuracy_standard_error_ratio_estimator(validation_gdf: pd.DataFrame, map_column: str,
+                                                              val_column: str, weight_column: str) -> float:
     """
     Calculate standard error for the overall accuracy using the definition of the variance estimator for a mean,
     equation (25) in Stehman (2014). The finite population correction (fpc) term has been removed from the calculation
@@ -559,6 +668,41 @@ def calculate_overall_accuracy_standard_error(validation_gdf: pd.DataFrame, map_
     variance = (1 / total_population_size ** 2) * variance
     standard_error = variance ** 0.5
 
+    return standard_error
+
+
+def calculate_overall_accuracy_standard_error_stratified_estimator(confusion_matrix_weighted_df: pd.DataFrame,
+                                                                   confusion_matrix_count_df: pd.DataFrame) -> float:
+    """
+    Calculate standard error for the overall accuracy using equation (5) in Olofsson et al. (2014)
+    """
+    total_population = confusion_matrix_weighted_df.at[TOTAL_COLUMN, TOTAL_COLUMN]
+    variance = 0
+
+    # Loop through all map values
+    map_values = [row for row in confusion_matrix_weighted_df.index if row != 'Total']
+    for map_val in map_values:
+        # Ignore classes where no matching values as user's accuracy is nan
+        if np.isnan(confusion_matrix_weighted_df.loc[map_val, map_val]):
+            continue
+
+        # Calculate user accuracy and variance for map value
+        user_accuracy = calculate_accuracy(confusion_matrix_weighted_df.loc[map_val, :])
+        num_samples = confusion_matrix_count_df.at[map_val, TOTAL_COLUMN]
+        # Ignore classes with one or less sample
+        if num_samples <= 1:
+            continue
+        user_accuracy_variance = user_accuracy * (1 - user_accuracy) / (num_samples - 1)
+
+        # Get the proportion of area for class
+        # NOTE: equivalent to the map population for class divided by total population, see Table 6 in Olofsson
+        w_i = confusion_matrix_weighted_df.at[map_val, TOTAL_COLUMN] / total_population
+
+        # Calculate variance using map value user variance and weight, and add to total
+        variance += (w_i ** 2) * user_accuracy_variance
+
+    # Return standard error
+    standard_error = variance ** 0.5
     return standard_error
 
 
@@ -870,9 +1014,11 @@ def create_figure(table_df: pd.DataFrame) -> (plt.Figure, plt.Axes):
 
 
 def create_overall_accuracy_table(clms_vse_repo: ClmsVseRepo, job_id: int, step_id: int, validation_type: str,
-                                  scenario: ValidationScenario, confusion_matrix_type: ConfusionMatrixType, val_column: str,
-                                  weight_column: str, group_column: str, validation_gdf: geopandas.GeoDataFrame,
-                                  product_layer_name: str, files_created_num: Counter):
+                                  scenario: ValidationScenario, confusion_matrix_type: ConfusionMatrixType,
+                                  val_column: str, weight_column: str, group_column: str,
+                                  validation_gdf: geopandas.GeoDataFrame, product_layer_name: str,
+                                  files_created_num: Counter, estimator_method: EstimatorMethod, all_row_classes: list
+                                  ) -> pd.DataFrame:
     """
     Concatenates all accuracy / margin of error tables into one overall table
     """
@@ -896,9 +1042,18 @@ def create_overall_accuracy_table(clms_vse_repo: ClmsVseRepo, job_id: int, step_
         # Calculate confusion matrix and accuracy / margin of error for the group
         logger.info("Processing scenario: %s", group_name)
         confusion_matrix_weighted_df = create_weighted_confusion_matrix(group_validation_gdf, val_column, weight_column)
+        confusion_matrix_weighted_df = add_missing_classes(confusion_matrix_weighted_df, all_row_classes,
+                                                           confusion_matrix_type=ConfusionMatrixType.Weighted)
+
+        confusion_matrix_count_df = create_count_confusion_matrix(group_validation_gdf, val_column)
+        confusion_matrix_count_df = add_missing_classes(confusion_matrix_count_df, all_row_classes,
+                                                        confusion_matrix_type=ConfusionMatrixType.Count)
+
         group_overall_table = calculate_overall_accuracy_and_margin_of_error(confusion_matrix_weighted_df,
+                                                                             confusion_matrix_count_df,
                                                                              group_validation_gdf, utils.MAP_COLUMN,
-                                                                             val_column, weight_column)
+                                                                             val_column, weight_column, estimator_method)
+
         # Append the group's overall accuracy to the list of dataframes to concatenate
         group_overall_table['group_name'] = group_name
         dfs_to_concat.append(group_overall_table)
@@ -921,11 +1076,11 @@ def create_overall_accuracy_table(clms_vse_repo: ClmsVseRepo, job_id: int, step_
     return concatenated_overall_table
 
 
-def coerce_axis_labels_to_int(labels: list) -> list:
+def coerce_axis_labels_to_int(labels: list[int | float | str]) -> list[int | str]:
     """
     Coerce float or string index/column labels to int where possible.
     """
-    def coerce_label(label):
+    def coerce_label(label: int | float | str) -> int | str:
         if isinstance(label, float) and label.is_integer():
             return int(label)
         if isinstance(label, str):

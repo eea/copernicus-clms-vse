@@ -32,7 +32,6 @@ public class ProductLayerInputModel
     public int? EndYear { get; set; }
 
     [Required(ErrorMessage = "Please select an estimator method.")]
-    [DisallowStratifiedEstimator()]
     public EstimatorMethod? EstimatorMethod { get; set; }
 
     [Required(ErrorMessage = "Please enter a version and revision.")]

@@ -122,21 +122,3 @@ public class ValidEndYearAttribute : ValidationAttribute
         return ValidationResult.Success;
     }
 }
-
-/// <summary>
-/// Prevents selection of StratifiedEstimator option.
-/// A temporary limitation until the worker changes are merged into master.
-/// </summary>
-public class DisallowStratifiedEstimatorAttribute : ValidationAttribute
-{
-    protected override ValidationResult IsValid(object value, ValidationContext validationContext)
-    {
-        if (value is EstimatorMethod estimator && estimator == EstimatorMethod.StratifiedEstimator)
-        {
-            string errorMessage = ErrorMessage ?? $"{validationContext.DisplayName} cannot be Stratified Estimator.";
-            return new ValidationResult(errorMessage, new[] { validationContext.MemberName });
-        }
-
-        return ValidationResult.Success;
-    }
-}

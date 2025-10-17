@@ -39,7 +39,7 @@ def create_figure_document(report_tables: dict, scenario: ValidationScenario, va
     else:
         table_title = f'{confusion_matrix_type.value.capitalize()} - {scenario.value} ({validation_type})'
         table_subheadings = list(report_tables.keys())
-        concat_df = append_scenario_group_dfs(report_tables, scenario)
+        concat_df = append_scenario_group_dfs(report_tables, scenario, confusion_matrix_type)
 
     # Convert dataframe to initial docx file
     docx_path = os.path.join(tmp_dir, 'document.docx')
@@ -68,8 +68,14 @@ def format_dataframe_for_docx(data_df: pd.DataFrame, confusion_matrix_type: Conf
         data_df['Map'] = data_df['Map'].replace({'producer_accuracy': 'PA [%]'})
 
     # Rename columns
+    map_name = 'Product Class'
+    if confusion_matrix_type == ConfusionMatrixType.Accuracy:
+        is_overall_table = any('overall' in col.lower() for col in data_df.columns)
+        if is_overall_table:
+            map_name = 'Scenario'
+
     data_df.rename(columns={
-        'Map': 'Product Class',
+        'Map': map_name,
         'overall_accuracy': 'OA [%]',
         'overall_accuracy_margin_of_error': 'OA MoE [%]',
         'user_accuracy': 'UA [%]',
@@ -111,7 +117,7 @@ def extend_blind_plausibility_dfs(report_tables: dict) -> pd.DataFrame:
     return concatenated_df
 
 
-def append_scenario_group_dfs(report_tables: dict, scenario: ValidationScenario) -> pd.DataFrame:
+def append_scenario_group_dfs(report_tables: dict, scenario: ValidationScenario, confusion_matrix_type: ConfusionMatrixType) -> pd.DataFrame:
     """
     Creates an extended table from all group scenarios, appending onto the end as new rows
     """
@@ -122,6 +128,12 @@ def append_scenario_group_dfs(report_tables: dict, scenario: ValidationScenario)
         df.insert(0, scenario.value, key)
         dataframes.append(df)
     concatenated_df = pd.concat(dataframes, axis=0)
+
+    if confusion_matrix_type == ConfusionMatrixType.Accuracy:
+        is_overall_table = any('OA' in col for col in concatenated_df.columns)
+        if is_overall_table:
+            concatenated_df = concatenated_df.rename(columns={scenario.value: 'Validation Type', 'Scenario': scenario.value})
+
     return concatenated_df
 
 

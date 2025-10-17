@@ -11,6 +11,7 @@ from shapely import Point
 
 from clms_vse.repo.activity_type import ActivityType
 from clms_vse.repo.clmsvse_repo import ClmsVseRepo
+from clms_vse.repo.estimator_method import EstimatorMethod
 from clms_vse.repo.file_type import FileType
 from clms_vse.repo.product_layer_type import ProductLayerType
 from clms_vse.validation.clms_vse_exception import ClmsVseException
@@ -18,12 +19,14 @@ import clms_vse.validation.confusion_matrix
 from clms_vse.validation.confusion_matrix import (
     ConfusionMatrixType,
     main,
-    add_missing_row_classes,
+    add_missing_classes,
     calculate_accuracy,
-    calculate_accuracy_standard_error,
+    calculate_accuracy_standard_error_ratio_estimator,
+    calculate_accuracy_standard_error_stratified_estimator,
     calculate_classes_accuracies,
     calculate_overall_accuracy,
-    calculate_overall_accuracy_standard_error,
+    calculate_overall_accuracy_standard_error_ratio_estimator,
+    calculate_overall_accuracy_standard_error_stratified_estimator,
     calculate_overall_accuracy_and_margin_of_error,
     calculate_stratum_covariance,
     calculate_stratum_indicator_sample_variance,
@@ -53,6 +56,8 @@ def validation_gdf_categorical():
                [3] * 5 + [4] * 2 + [2] * 2 + [1] + [4] * 7 + [3] * 2 + [2],
         'Strata': [10] * 10 + [11] * 10 + [12] * 10 + [13] * 10,
         'Weight': [4000] * 10 + [3000] * 10 + [2000] * 10 + [1000] * 10,
+        'BGR': [4] * 10 + [3] * 10 + [2] * 10 + [1] * 10,
+        'VA': [4] * 10 + [3] * 10 + [2] * 10 + [1] * 10,
         'geometry': [Point(1, 1)] * 40
     })
 
@@ -67,6 +72,22 @@ def validation_gdf_continuous():
         'Strata': [10] * 10 + [11] * 10 + [12] * 10 + [13] * 10,
         'Weight': [4000] * 10 + [3000] * 10 + [2000] * 10 + [1000] * 10,
         'geometry': [Point(1, 1)] * 40
+    })
+
+
+@pytest.fixture
+def validation_gdf_olofsson():
+    # Based on numerical example in Olofsson (2014), Table 8
+    return geopandas.GeoDataFrame({
+        'Map': [1] * 75 + [2] * 75 + [3] * 165 + [4] * 325,
+        'Val': [1] * 66 + [3] * 5 + [4] * 4 +
+               [2] * 55 + [3] * 8 + [4] * 12 +
+               [1] * 1 + [3] * 153 + [4] * 11 +
+               [1] * 2 + [2] * 1 + [3] * 9 + [4] * 313,
+        'Weight': [2666.66666666667] * 75 + [2000] * 75 + [19393.9393939394] * 165 + [19846.1538461538] * 325,
+        'BGR': ['BGR'] * 640,
+        'VA': ['VA'] * 640,
+        'geometry': [Point(1, 1)] * 640
     })
 
 
@@ -111,16 +132,67 @@ def accuracy_df():
     return accuracy_df
 
 
+@pytest.fixture()
+def count_confusion_matrix_df_olofsson():
+    # NOTE: from Olofsson (2014), Table 8
+    count_confusion_matrix_df = pd.DataFrame({
+        1: [66, 0, 1, 2, 69],
+        2: [0, 55, 0, 1, 56],
+        3: [5, 8, 153, 9, 175],
+        4: [4, 12, 11, 313, 340],
+        'Total': [75, 75, 165, 325, 640]
+    }, index=pd.Series([1, 2, 3, 4, 'Total'], name='Map'))
+    count_confusion_matrix_df.columns.name = 'Val'
+
+    return count_confusion_matrix_df
+
+
+@pytest.fixture()
+def weighted_confusion_matrix_df_olofsson():
+    # NOTE: from Olofsson (2014), Table 9 multiplied by the number of pixel divided by the number of samples per strata
+    #       to be representative of the weighted confusion matrix created by the VSE
+    weighted_confusion_matrix_df = pd.DataFrame({
+        1: [176000, 0, 19394, 39692, 235086],
+        2: [0, 110000, 0, 19846, 129846],
+        3: [13333, 16000, 2967273, 178615, 3175221],
+        4: [10667, 24000, 213333, 6211846, 6459846],
+        'Total': [200000, 150000, 3200000, 6450000, 10000000]
+    }, index=pd.Series([1, 2, 3, 4, 'Total'], name='Map'))
+    weighted_confusion_matrix_df.columns.name = 'Val'
+
+    return weighted_confusion_matrix_df
+
+
+@pytest.fixture()
+def accuracy_df_olofsson():
+    # NOTE: from Olofsson (2014), accuracy and margin of error in section 5.2.1. Differences in values can be attributed
+    #       to rounding in article
+    accuracy_df = pd.DataFrame({
+        'user_accuracy': [0.88, 0.73333, 0.927272, 0.96307692],
+        'user_accuracy_margin_of_error': [0.07404098207767795, 0.10075701452492515, 0.03974534828676474, 0.02053350706465911],
+        'producer_accuracy': [0.7486614, 0.8471564, 0.93450891, 0.9616089],
+        'producer_accuracy_margin_of_error': [0.21330985, 0.25440836, 0.03432442, 0.01836154],
+        'f1_score': [0.8090354550594594, 0.7861466663807951, 0.9308769060711777, 0.9623423858038275]
+    }, index=pd.Series([1, 2, 3, 4], dtype='object', name='Map'))
+
+    return accuracy_df
+
+
 class TestMain:
     test_data_count_confusion_matrix_categorical = [
         ('EEA38', 3, 2, ('EEA38',)),
         ('BGR', 7, 4, ('ALP', 'ATL', 'CON')),
         ('VA', 9, 5, ('BA', 'DEB1', 'FRG0', 'FRG1'))
     ]
+
+    @pytest.mark.parametrize('estimator_method', [EstimatorMethod.RatioEstimator, EstimatorMethod.StratifiedEstimator])
     @pytest.mark.parametrize('scenario, expected_step_count, expected_file_count, groups', test_data_count_confusion_matrix_categorical)
-    def test_creates_output_files_for_count_confusion_matrix_categorical(self, monkeypatch, mocker, extracted_validation_filepath_categorical,
-                                                                         extracted_report_style_template_filepath, tmp_path, scenario,
-                                                                         expected_step_count, expected_file_count, groups):
+    def test_creates_output_files_for_count_confusion_matrix_categorical(self, monkeypatch, mocker,
+                                                                         extracted_validation_filepath_categorical,
+                                                                         extracted_report_style_template_filepath,
+                                                                         tmp_path, estimator_method, scenario,
+                                                                         expected_step_count, expected_file_count,
+                                                                         groups):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_categorical
@@ -134,6 +206,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='CLC18_Val')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Forest Type (FTY)')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.CategoricalRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_estimator_method', return_value=estimator_method)
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
         mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
         mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
@@ -171,10 +244,14 @@ class TestMain:
         ('BGR', 3, 2, ('CON',)),
         ('VA', 3, 2, ('DEB1',))
     ]
+    @pytest.mark.parametrize('estimator_method', [EstimatorMethod.RatioEstimator, EstimatorMethod.StratifiedEstimator])
     @pytest.mark.parametrize('scenario, expected_step_count, expected_file_count, groups', test_data_count_confusion_matrix_continuous)
-    def test_creates_output_files_for_count_confusion_matrix_continuous(self, monkeypatch, mocker, extracted_validation_filepath_continuous,
-                                                                         extracted_report_style_template_filepath, tmp_path, scenario,
-                                                                         expected_step_count, expected_file_count, groups):
+    def test_creates_output_files_for_count_confusion_matrix_continuous(self, monkeypatch, mocker,
+                                                                        extracted_validation_filepath_continuous,
+                                                                        extracted_report_style_template_filepath,
+                                                                        tmp_path, estimator_method, scenario,
+                                                                        expected_step_count, expected_file_count,
+                                                                        groups):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_continuous
@@ -188,6 +265,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='TCD21_Val')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Tree Cover Density (TCD)')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.ContinuousRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_estimator_method', return_value=estimator_method)
         mocker.patch.object(ClmsVseRepo, 'get_job_bin_boundaries',
                             return_value=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100])
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
@@ -228,10 +306,15 @@ class TestMain:
         ('BGR', 7, 4, ('ALP', 'ATL', 'CON')),
         ('VA', 9, 5, ('BA', 'DEB1', 'FRG0', 'FRG1'))
     ]
+
+    @pytest.mark.parametrize('estimator_method', [EstimatorMethod.RatioEstimator, EstimatorMethod.StratifiedEstimator])
     @pytest.mark.parametrize('scenario, expected_step_count, expected_file_count, groups', test_data_weighted_confusion_matrix_categorical)
-    def test_creates_output_files_for_weighted_confusion_matrix_categorical(self, monkeypatch, mocker, extracted_validation_filepath_categorical,
-                                                                            extracted_report_style_template_filepath, tmp_path, scenario,
-                                                                            expected_step_count, expected_file_count, groups):
+    def test_creates_output_files_for_weighted_confusion_matrix_categorical(self, monkeypatch, mocker,
+                                                                            extracted_validation_filepath_categorical,
+                                                                            extracted_report_style_template_filepath,
+                                                                            tmp_path, estimator_method, scenario,
+                                                                            expected_step_count, expected_file_count,
+                                                                            groups):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_categorical
@@ -245,6 +328,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='CLC18_Val')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Forest Type (FTY)')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.CategoricalRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_estimator_method', return_value=estimator_method)
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
         mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
         mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
@@ -282,11 +366,15 @@ class TestMain:
         ('BGR', 3, 2, ('CON',)),
         ('VA', 3, 2, ('DEB1',))
     ]
+    @pytest.mark.parametrize('estimator_method', [EstimatorMethod.RatioEstimator, EstimatorMethod.StratifiedEstimator])
     @pytest.mark.parametrize('scenario, expected_step_count, expected_file_count, groups',
                              test_data_weighted_confusion_matrix_continuous)
-    def test_creates_output_files_for_weighted_confusion_matrix_continuous(self, monkeypatch, mocker, extracted_validation_filepath_continuous,
-                                                                            extracted_report_style_template_filepath, tmp_path, scenario,
-                                                                            expected_step_count, expected_file_count, groups):
+    def test_creates_output_files_for_weighted_confusion_matrix_continuous(self, monkeypatch, mocker,
+                                                                           extracted_validation_filepath_continuous,
+                                                                           extracted_report_style_template_filepath,
+                                                                           tmp_path, scenario, estimator_method,
+                                                                           expected_step_count, expected_file_count,
+                                                                           groups):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_continuous
@@ -300,6 +388,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='TCD21_Val')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Tree Cover Density (TCD)')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.ContinuousRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_estimator_method', return_value=estimator_method)
         mocker.patch.object(ClmsVseRepo, 'get_job_bin_boundaries',
                             return_value=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100])
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
@@ -340,10 +429,14 @@ class TestMain:
         ('BGR', 9, 5, ('ALP', 'ATL', 'CON', 'Overall')),
         ('VA', 11, 6, ('BA', 'DEB1', 'FRG0', 'FRG1', 'Overall'))
     ]
+
+    @pytest.mark.parametrize('estimator_method', [EstimatorMethod.RatioEstimator, EstimatorMethod.StratifiedEstimator])
     @pytest.mark.parametrize('scenario, expected_step_count, expected_file_count, groups', test_data_accuracy_categorical)
-    def test_creates_output_files_for_accuracy_table_categorical(self, monkeypatch, mocker, extracted_validation_filepath_categorical,
-                                                                 extracted_report_style_template_filepath, tmp_path, scenario,
-                                                                 expected_step_count, expected_file_count, groups):
+    def test_creates_output_files_for_accuracy_table_categorical(self, monkeypatch, mocker,
+                                                                 extracted_validation_filepath_categorical,
+                                                                 extracted_report_style_template_filepath, tmp_path,
+                                                                 scenario, expected_step_count, expected_file_count,
+                                                                 groups, estimator_method):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_categorical
@@ -359,6 +452,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='CLC18_Val')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Forest Type (FTY)')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.CategoricalRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_estimator_method', return_value=estimator_method)
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
         mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
         mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
@@ -395,10 +489,14 @@ class TestMain:
         ('BGR', 5, 3, ('CON', 'Overall')),
         ('VA', 5, 3, ('DEB1', 'Overall'))
     ]
+
+    @pytest.mark.parametrize('estimator_method', [EstimatorMethod.RatioEstimator, EstimatorMethod.StratifiedEstimator])
     @pytest.mark.parametrize('scenario, expected_step_count, expected_file_count, groups', test_data_accuracy_continuous)
-    def test_creates_output_files_for_accuracy_table_continuous(self, monkeypatch, mocker, extracted_validation_filepath_continuous,
-                                                                extracted_report_style_template_filepath, tmp_path, scenario,
-                                                                expected_step_count, expected_file_count, groups):
+    def test_creates_output_files_for_accuracy_table_continuous(self, monkeypatch, mocker,
+                                                                extracted_validation_filepath_continuous,
+                                                                extracted_report_style_template_filepath, tmp_path,
+                                                                scenario, expected_step_count, expected_file_count,
+                                                                groups, estimator_method):
         def mock_get_job_extracted_validation_files(*args):
             return {
                 FileType.ExtractedBlindValidation: extracted_validation_filepath_continuous
@@ -412,6 +510,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='TCD21_Val')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Tree Cover Density (TCD)')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.ContinuousRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_estimator_method', return_value=estimator_method)
         mocker.patch.object(ClmsVseRepo, 'get_job_bin_boundaries', return_value=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100])
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
         mocker.patch.object(ClmsVseRepo, 'get_job_is_first_bin_separate', return_value=False)
@@ -462,6 +561,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='CLC18_Val')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='N2K Status')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.CategoricalRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_estimator_method', return_value=EstimatorMethod.RatioEstimator)
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
 
         with pytest.raises(ClmsVseException) as e:
@@ -561,8 +661,8 @@ class TestCategoriseColumnsIntoBins:
         with pytest.raises(ClmsVseException) as exc_info:
             categorise_columns_into_bins(gdf, columns=['val'], bin_boundaries=bin_boundaries, is_first_bin_separate=True)
 
-        assert "outside the bin range" in str(exc_info.value)
-        assert "999" in str(exc_info.value)
+        assert 'outside the bin range' in str(exc_info.value)
+        assert '999' in str(exc_info.value)
 
     def test_raises_exception_if_less_than_two_bin_boundaries(self):
         gdf = geopandas.GeoDataFrame({
@@ -575,7 +675,7 @@ class TestCategoriseColumnsIntoBins:
         with pytest.raises(ClmsVseException) as exc_info:
             categorise_columns_into_bins(gdf, columns=['val'], bin_boundaries=bin_boundaries, is_first_bin_separate=True)
 
-        assert "At least two bin boundaries are required." in str(exc_info.value)
+        assert 'At least two bin boundaries are required.' in str(exc_info.value)
 
     def test_converts_decimal_bin_boundaries_to_float(self):
         test_values = [0.25, 0.75, 1.5]
@@ -616,7 +716,9 @@ class TestCategoriseColumnsIntoBins:
 
 
 class TestProcessValidationData:
-    def test_generates_files_for_count_confusion_matrix(self, mocker, monkeypatch, tmp_path, validation_gdf_categorical):
+    @pytest.mark.parametrize('estimator_method', [EstimatorMethod.RatioEstimator, EstimatorMethod.StratifiedEstimator])
+    def test_generates_files_for_count_confusion_matrix(self, mocker, monkeypatch, tmp_path, validation_gdf_categorical,
+                                                        estimator_method, count_confusion_matrix_df):
         clms_vse_repo = mocker.Mock()
 
         # Mock internal path to get local path
@@ -627,13 +729,21 @@ class TestProcessValidationData:
         monkeypatch.setattr(utils, 'get_internal_data_s3_path', mock_get_internal_data_s3_path)
         mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
 
+        count_confusion_matrix_df.loc['producer_accuracy'] = [0.6, 0.75, 0.3333333333333333, 0.7777777777777778, np.nan]
+        count_confusion_matrix_df.loc['user_accuracy'] = [0.75, 0.5625, 0.5, 0.7, np.nan]
+
         assert len(list(tmp_path.glob('*'))) == 0
-        process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38, ConfusionMatrixType.Count,
-                                'Val', 'Weight', validation_gdf_categorical, None, 'Test', Counter(), [])
+        actual = process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38,
+                                         ConfusionMatrixType.Count, 'Val', 'Weight', validation_gdf_categorical, None,
+                                         'Test', Counter(), [], estimator_method)
         assert len(list(tmp_path.glob('*'))) == 1
 
+        assert_frame_equal(actual, count_confusion_matrix_df)
+
+    @pytest.mark.parametrize('estimator_method', [EstimatorMethod.RatioEstimator, EstimatorMethod.StratifiedEstimator])
     def test_generates_files_for_weighted_confusion_matrix(self, mocker, monkeypatch, tmp_path,
-                                                           validation_gdf_categorical):
+                                                           validation_gdf_categorical, estimator_method,
+                                                           weighted_confusion_matrix_df):
         clms_vse_repo = mocker.Mock()
 
         # Mock internal path to get local path
@@ -644,13 +754,19 @@ class TestProcessValidationData:
         monkeypatch.setattr(utils, 'get_internal_data_s3_path', mock_get_internal_data_s3_path)
         mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
 
+        weighted_confusion_matrix_df.loc['producer_accuracy'] = [0.657143, 0.794118, 0.3, 0.636364, np.nan]
+        weighted_confusion_matrix_df.loc['user_accuracy'] = [0.741935, 0.574468, 0.5, 0.7, np.nan]
+
         assert len(list(tmp_path.glob('*'))) == 0
-        process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38, ConfusionMatrixType.Weighted,
-                                'Val', 'Weight', validation_gdf_categorical, None, 'Test', Counter(), [])
+        actual = process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38,
+                                         ConfusionMatrixType.Weighted, 'Val', 'Weight', validation_gdf_categorical,
+                                         None, 'Test', Counter(), [], estimator_method)
         assert len(list(tmp_path.glob('*'))) == 1
+
+        assert_frame_equal(actual, weighted_confusion_matrix_df)
 
     def test_generates_files_for_accuracy_table_categorical(self, mocker, monkeypatch, tmp_path,
-                                                            validation_gdf_categorical):
+                                                            validation_gdf_categorical, accuracy_df):
         clms_vse_repo = mocker.Mock()
 
         # Mock internal path to get local path
@@ -662,9 +778,12 @@ class TestProcessValidationData:
         mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
 
         assert len(list(tmp_path.glob('*'))) == 0
-        process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38, ConfusionMatrixType.Accuracy,
-                                'Val', 'Weight', validation_gdf_categorical, None, 'Test', Counter(), [])
+        actual = process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38,
+                                         ConfusionMatrixType.Accuracy, 'Val', 'Weight', validation_gdf_categorical,
+                                         None, 'Test', Counter(), [], EstimatorMethod.RatioEstimator)
         assert len(list(tmp_path.glob('*'))) == 1
+
+        assert_frame_equal(actual, accuracy_df)
 
     def test_generates_files_for_accuracy_table_continuous(self, mocker, monkeypatch, tmp_path,
                                                            validation_gdf_continuous):
@@ -684,12 +803,123 @@ class TestProcessValidationData:
                                                                  bin_boundaries=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
                                                                  is_first_bin_separate=True)
 
+        expected = pd.DataFrame({
+            'user_accuracy': [np.nan, 0.74194, np.nan, 0.34884, np.nan, 0.375, np.nan, 0.2, np.nan, np.nan, np.nan],
+            'user_accuracy_margin_of_error': [np.nan, 0.32254298446049984, np.nan, 0.24125928703528873, np.nan, 0.35362703987864574, np.nan, 0.26133333333333336, np.nan, np.nan, np.nan],
+            'producer_accuracy': [np.nan, 0.6571428571428571, np.nan, 0.625, 0.0, 0.3, 0.0, 0.3333333333333333, np.nan, np.nan, 0.0],
+            'producer_accuracy_margin_of_error': [np.nan, 0.28955432420647204, np.nan, 0.2937052599236012, np.nan, 0.2974640370420151, np.nan, 0.4106457158890765, np.nan, np.nan, np.nan],
+            'f1_score': [np.nan, 0.69697, np.nan, 0.44776, np.nan, 0.33333, np.nan, 0.25, np.nan, np.nan, np.nan]
+        }, index=pd.Index(['0', '>0-10', '>10-20', '>20-30', '>30-40', '>40-50', '>50-60', '>60-70', '>70-80', '>80-90', '>90-100'], name='Map'))
+
         assert len(list(tmp_path.glob('*'))) == 0
-        process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38, ConfusionMatrixType.Accuracy,
-                                'Val', 'Weight', validation_gdf_continuous, None, 'Test', Counter(), [])
+        actual = process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38,
+                                         ConfusionMatrixType.Accuracy, 'Val', 'Weight', validation_gdf_continuous, None,
+                                         'Test', Counter(), [], EstimatorMethod.RatioEstimator)
         assert len(list(tmp_path.glob('*'))) == 1
 
+        assert_frame_equal(actual, expected)
 
+    def test_generates_files_for_accuracy_table_stratified_estimator(self, mocker, monkeypatch, tmp_path,
+                                                                     validation_gdf_olofsson, accuracy_df_olofsson):
+        clms_vse_repo = mocker.Mock()
+
+        # Mock internal path to get local path
+        # NOTE: mocking with moto to store DataFrame to CSV results in following error: AttributeError: 'MockRawResponse' object has no attribute 'raw_headers'
+        def mock_get_internal_data_s3_path(key):
+            return tmp_path / key
+
+        monkeypatch.setattr(utils, 'get_internal_data_s3_path', mock_get_internal_data_s3_path)
+        mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
+
+        assert len(list(tmp_path.glob('*'))) == 0
+        actual = process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38,
+                                         ConfusionMatrixType.Accuracy, 'Val', 'Weight', validation_gdf_olofsson, None,
+                                         'Test', Counter(), [], EstimatorMethod.StratifiedEstimator)
+        assert len(list(tmp_path.glob('*'))) == 1
+
+        assert_frame_equal(actual, accuracy_df_olofsson)
+
+    @pytest.mark.parametrize('estimator_method', [EstimatorMethod.RatioEstimator, EstimatorMethod.StratifiedEstimator])
+    def test_missing_classes_are_added_to_count_matrix(self, mocker, monkeypatch, tmp_path, validation_gdf_categorical,
+                                                      estimator_method):
+        clms_vse_repo = mocker.Mock()
+
+        # Mock internal path to get local path
+        # NOTE: mocking with moto to store DataFrame to CSV results in following error: AttributeError: 'MockRawResponse' object has no attribute 'raw_headers'
+        def mock_get_internal_data_s3_path(key):
+            return tmp_path / key
+
+        monkeypatch.setattr(utils, 'get_internal_data_s3_path', mock_get_internal_data_s3_path)
+        mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
+
+        count_confusion_matrix_df = pd.DataFrame({
+            1: [6, 4, 0, 0, 0, 0, 10, 0.6, 0.75],
+            2: [1, 9, 1, 1, 0, 0, 12, 0.75, 0.5625],
+            3: [1, 3, 3, 2, 0, 0, 9, 0.3333333333333333, 0.5],
+            4: [0, 0, 2, 7, 0, 0, 9, 0.7777777777777778, 0.7],
+            8: [0] * 7 + [np.nan] * 2,
+            9: [0] * 7 + [np.nan] * 2,
+            'Total': [8, 16, 6, 10, 0, 0, 40, np.nan, np.nan]
+        }, index=pd.Series([1, 2, 3, 4, 8, 9, 'Total', 'producer_accuracy', 'user_accuracy'], name='Map'))
+        count_confusion_matrix_df.columns.name = 'Val'
+
+        actual = process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38,
+                                         ConfusionMatrixType.Count, 'Val', 'Weight', validation_gdf_categorical, None,
+                                         'Test', Counter(), [1, 2, 3, 4, 8, 9], estimator_method)
+
+        assert_frame_equal(actual, count_confusion_matrix_df)
+
+    @pytest.mark.parametrize('estimator_method', [EstimatorMethod.RatioEstimator, EstimatorMethod.StratifiedEstimator])
+    def test_missing_classes_added_to_weighted_matrix(self, mocker, monkeypatch, tmp_path, validation_gdf_categorical,
+                                                      estimator_method):
+        clms_vse_repo = mocker.Mock()
+
+        # Mock internal path to get local path
+        # NOTE: mocking with moto to store DataFrame to CSV results in following error: AttributeError: 'MockRawResponse' object has no attribute 'raw_headers'
+        def mock_get_internal_data_s3_path(key):
+            return tmp_path / key
+
+        monkeypatch.setattr(utils, 'get_internal_data_s3_path', mock_get_internal_data_s3_path)
+        mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
+
+        weighted_confusion_matrix_df = pd.DataFrame({
+            1: [23000., 12000., np.nan, np.nan, np.nan, np.nan, 35000., 0.657143, 0.741935],
+            2: [4000., 27000., 2000., 1000., np.nan, np.nan, 34000., 0.794118, 0.574468],
+            3: [4000., 8000., 6000., 2000., np.nan, np.nan, 20000., 0.3, 0.5],
+            4: [np.nan, np.nan, 4000., 7000., np.nan, np.nan, 11000., 0.636364, 0.7],
+            8: [np.nan] * 9,
+            9: [np.nan] * 9,
+            'Total': [31000., 47000., 12000., 10000., np.nan, np.nan, 100000., np.nan, np.nan]
+        }, index=pd.Series([1, 2, 3, 4, 8, 9, 'Total', 'producer_accuracy', 'user_accuracy'], name='Map'))
+        weighted_confusion_matrix_df.columns.name = 'Val'
+
+        actual = process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38,
+                                         ConfusionMatrixType.Weighted, 'Val', 'Weight', validation_gdf_categorical,
+                                         None, 'Test', Counter(), [1, 2, 3, 4, 8, 9], estimator_method)
+
+        assert_frame_equal(actual, weighted_confusion_matrix_df)
+
+    def test_missing_rows_are_added_to_accuracy_table(self, mocker, monkeypatch, tmp_path, validation_gdf_categorical,
+                                                      accuracy_df):
+        clms_vse_repo = mocker.Mock()
+
+        # Mock internal path to get local path
+        # NOTE: mocking with moto to store DataFrame to CSV results in following error: AttributeError: 'MockRawResponse' object has no attribute 'raw_headers'
+        def mock_get_internal_data_s3_path(key):
+            return tmp_path / key
+
+        monkeypatch.setattr(utils, 'get_internal_data_s3_path', mock_get_internal_data_s3_path)
+        mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
+
+        accuracy_df.loc[8] = np.nan
+        accuracy_df.loc[9] = np.nan
+        accuracy_df.index = accuracy_df.index.astype(object)
+
+        actual = process_validation_data(clms_vse_repo, 4, 2, 'Blind', ValidationScenario.EEA38,
+                                         ConfusionMatrixType.Accuracy, 'Val', 'Weight', validation_gdf_categorical,
+                                         None, 'Test', Counter(), [1, 2, 3, 4, 8, 9], EstimatorMethod.RatioEstimator)
+
+        assert_frame_equal(actual, accuracy_df)
 
 class TestCreateCountConfusionMatrix:
     def test_returns_correct_count_confusion_matrix_dataframe(self, validation_gdf_categorical, count_confusion_matrix_df):
@@ -705,12 +935,24 @@ class TestCreateWeightedConfusionMatrix:
         assert_frame_equal(actual_df, weighted_confusion_matrix_df, check_dtype=False)
 
 
-class TestCreateCalculateClassesAccuracies:
-    def test_returns_correct_accuracies_dataframe(self, weighted_confusion_matrix_df, validation_gdf_categorical,
-                                                  accuracy_df):
-        actual_df = calculate_classes_accuracies(weighted_confusion_matrix_df, validation_gdf_categorical, 'Map', 'Val', 'Weight')
+class TestCalculateClassesAccuracies:
+    def test_returns_correct_accuracies_dataframe_ratio_estimator(self, weighted_confusion_matrix_df,
+                                                                  count_confusion_matrix_df,
+                                                                  validation_gdf_categorical, accuracy_df):
+        actual_df = calculate_classes_accuracies(weighted_confusion_matrix_df, count_confusion_matrix_df,
+                                                 validation_gdf_categorical, 'Map', 'Val', 'Weight',
+                                                 EstimatorMethod.RatioEstimator)
 
         assert_frame_equal(actual_df, accuracy_df)
+
+    def test_returns_correct_accuracies_dataframe_stratified_estimator(self, weighted_confusion_matrix_df_olofsson,
+                                                                       count_confusion_matrix_df_olofsson,
+                                                                       validation_gdf_olofsson, accuracy_df_olofsson):
+        actual_df = calculate_classes_accuracies(weighted_confusion_matrix_df_olofsson,
+                                                 count_confusion_matrix_df_olofsson, validation_gdf_olofsson, 'Map',
+                                                 'Val', 'Weight', EstimatorMethod.StratifiedEstimator)
+
+        assert_frame_equal(actual_df, accuracy_df_olofsson)
 
 
 class TestCalculateAccuracy:
@@ -734,7 +976,7 @@ class TestCalculateAccuracy:
         assert actual == 0
 
 
-class TestCalculateAccuracyStandardError:
+class TestCalculateAccuracyStandardErrorRatioEstimator:
     test_data_user_accuracy = [
         (0.741935, 31000, 1, 0.1645627511217205),
         (0.574468, 47000, 2, 0.12480227363399948),
@@ -743,10 +985,10 @@ class TestCalculateAccuracyStandardError:
     ]
 
     @pytest.mark.parametrize('accuracy, class_total_weights, class_value, expected', test_data_user_accuracy)
-    def test_returns_correct_user_accuracy_standard_error(self, validation_gdf_categorical, accuracy, class_total_weights,
-                                                          class_value, expected):
-        actual = calculate_accuracy_standard_error(validation_gdf_categorical, accuracy, class_total_weights, class_value, 'Map',
-                                                   'Map', 'Val', 'Weight')
+    def test_returns_correct_user_accuracy_standard_error_ratio_estimator(self, validation_gdf_categorical, accuracy,
+                                                                          class_total_weights, class_value, expected):
+        actual = calculate_accuracy_standard_error_ratio_estimator(validation_gdf_categorical, accuracy, class_total_weights,
+                                                                   class_value, 'Map', 'Map', 'Val', 'Weight')
 
         assert actual == expected
 
@@ -758,10 +1000,46 @@ class TestCalculateAccuracyStandardError:
     ]
 
     @pytest.mark.parametrize('accuracy, class_total_weights, class_value, expected', test_data_producer_accuracy)
-    def test_returns_correct_producer_accuracy_standard_error(self, validation_gdf_categorical, accuracy, class_total_weights,
-                                                              class_value, expected):
-        actual = calculate_accuracy_standard_error(validation_gdf_categorical, accuracy, class_total_weights, class_value, 'Val',
-                                                   'Map', 'Val', 'Weight')
+    def test_returns_correct_producer_accuracy_standard_error_ratio_estimator(self, validation_gdf_categorical, accuracy,
+                                                                              class_total_weights, class_value, expected):
+        actual = calculate_accuracy_standard_error_ratio_estimator(validation_gdf_categorical, accuracy, class_total_weights,
+                                                                   class_value, 'Val', 'Map', 'Val', 'Weight')
+
+        assert actual == expected
+
+
+class TestCalculateAccuracyStandardErrorStratifiedEstimator:
+    test_data_user_accuracy = [
+        (1, 0.037776011264121404),
+        (2, 0.051406640063737324),
+        (3, 0.020278238921818743),
+        (4, 0.010476279114621996)
+    ]
+
+    @pytest.mark.parametrize('class_value, expected', test_data_user_accuracy)
+    def test_returns_correct_user_accuracy_standard_error_stratified_estimator(self, class_value, expected,
+                                                                               count_confusion_matrix_df_olofsson,
+                                                                               weighted_confusion_matrix_df_olofsson):
+        actual = calculate_accuracy_standard_error_stratified_estimator(weighted_confusion_matrix_df_olofsson,
+                                                                        count_confusion_matrix_df_olofsson, class_value,
+                                                                        is_producer=False)
+
+        assert actual == expected
+
+    test_data_producer_accuracy = [
+        (1, 0.1088316695254901),
+        (2, 0.12980033291201207),
+        (3, 0.01751246419155199),
+        (4, 0.009368130344637494)
+    ]
+
+    @pytest.mark.parametrize('class_value, expected', test_data_producer_accuracy)
+    def test_returns_correct_producer_accuracy_standard_error_stratified_estimator(self, class_value, expected,
+                                                                                   count_confusion_matrix_df_olofsson,
+                                                                                   weighted_confusion_matrix_df_olofsson):
+        actual = calculate_accuracy_standard_error_stratified_estimator(weighted_confusion_matrix_df_olofsson,
+                                                                        count_confusion_matrix_df_olofsson, class_value,
+                                                                        is_producer=True)
 
         assert actual == expected
 
@@ -799,8 +1077,8 @@ class TestCalculateStratumCovariance:
         assert actual == expected
 
 
-class TestAddMissingClassRows:
-    def test_returns_added_class_rows_accuracy(self, accuracy_df):
+class TestAddMissingClasses:
+    def test_returns_added_classes_accuracy(self, accuracy_df):
         indexes_to_add = [0, 5, 10]
         expected = pd.DataFrame({
             'user_accuracy': [None, 0.741935, 0.574468, 0.5, 0.7, None, None],
@@ -810,11 +1088,11 @@ class TestAddMissingClassRows:
             'f1_score': [None, 0.69697, 0.666667, 0.375, 0.666667, None, None]
         }, index=pd.Series([0, 1, 2, 3, 4, 5, 10], dtype='int64', name='Map'))
 
-        actual = add_missing_row_classes(accuracy_df, indexes_to_add, ConfusionMatrixType.Accuracy)
+        actual = add_missing_classes(accuracy_df, indexes_to_add, ConfusionMatrixType.Accuracy)
 
         assert_frame_equal(actual, expected)
 
-    def test_returns_added_class_rows_weighted(self, weighted_confusion_matrix_df):
+    def test_returns_added_classes_weighted(self, weighted_confusion_matrix_df):
         indexes_to_add = [0, 5, 10]
         expected = pd.DataFrame({
             0: [np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan],
@@ -828,11 +1106,11 @@ class TestAddMissingClassRows:
         }, index=pd.Series([0, 1, 2, 3, 4, 5, 10, 'Total'], name='Map'))
         expected.columns.name = 'Val'
 
-        actual = add_missing_row_classes(weighted_confusion_matrix_df, indexes_to_add, ConfusionMatrixType.Weighted)
+        actual = add_missing_classes(weighted_confusion_matrix_df, indexes_to_add, ConfusionMatrixType.Weighted)
 
         assert_frame_equal(actual, expected)
 
-    def test_returns_added_class_rows_count(self, count_confusion_matrix_df):
+    def test_returns_added_classes_count(self, count_confusion_matrix_df):
         indexes_to_add = [0, 5, 10]
         expected = pd.DataFrame({
             0: [0, 0, 0, 0, 0, 0, 0, 0],
@@ -846,22 +1124,48 @@ class TestAddMissingClassRows:
         }, index=pd.Series([0, 1, 2, 3, 4, 5, 10, 'Total'], name='Map'))
         expected.columns.name = 'Val'
 
-        actual = add_missing_row_classes(count_confusion_matrix_df, indexes_to_add, ConfusionMatrixType.Count)
+        actual = add_missing_classes(count_confusion_matrix_df, indexes_to_add, ConfusionMatrixType.Count)
 
         assert_frame_equal(actual, expected)
 
 
 class TestCalculateOverallAccuracyAndMarginOfError:
-    def test_returns_overall_accuracy_dataframe(self, weighted_confusion_matrix_df, validation_gdf_categorical):
+    def test_returns_overall_accuracy_dataframe_ratio_estimator(self, weighted_confusion_matrix_df,
+                                                                count_confusion_matrix_df, validation_gdf_categorical):
         expected = pd.DataFrame({
             'overall_accuracy': [0.63],
             'overall_accuracy_margin_of_error': [0.16592608796288386]
         }, index=[''])
 
-        actual = calculate_overall_accuracy_and_margin_of_error(weighted_confusion_matrix_df, validation_gdf_categorical, 'Map',
-                                                                'Val', 'Weight')
+        actual = calculate_overall_accuracy_and_margin_of_error(weighted_confusion_matrix_df, count_confusion_matrix_df,
+                                                                validation_gdf_categorical, 'Map', 'Val', 'Weight',
+                                                                EstimatorMethod.RatioEstimator)
 
         assert_frame_equal(actual, expected)
+
+    def test_returns_overall_accuracy_dataframe_stratified_estimator(self, weighted_confusion_matrix_df_olofsson,
+                                                                     count_confusion_matrix_df_olofsson,
+                                                                     validation_gdf_olofsson):
+        expected = pd.DataFrame({
+            'overall_accuracy': [0.9465119],
+            'overall_accuracy_margin_of_error': [0.018483615964541077]
+        }, index=[''])
+
+        actual = calculate_overall_accuracy_and_margin_of_error(weighted_confusion_matrix_df_olofsson,
+                                                                count_confusion_matrix_df_olofsson,
+                                                                validation_gdf_olofsson, 'Map', 'Val', 'Weight',
+                                                                EstimatorMethod.StratifiedEstimator)
+
+        assert_frame_equal(actual, expected)
+
+    def test_raises_value_error_for_other_estimator_method(self, weighted_confusion_matrix_df,
+                                                           count_confusion_matrix_df, validation_gdf_categorical):
+        with pytest.raises(ValueError) as e:
+            calculate_overall_accuracy_and_margin_of_error(weighted_confusion_matrix_df, count_confusion_matrix_df,
+                                                           validation_gdf_categorical, 'Map', 'Val', 'Weight',
+                                                           'test')
+
+        assert str(e.value).startswith('Unexpected estimator method: test')
 
 
 class TestCalculateOverallAccuracy:
@@ -873,11 +1177,25 @@ class TestCalculateOverallAccuracy:
         assert actual == expected
 
 
-class TestCalculateOverallAccuracyStandardError:
-    def test_returns_correct_overall_accuracy_standard_error(self, validation_gdf_categorical):
+class TestCalculateOverallAccuracyStandardErrorRatioEstimator:
+    def test_returns_correct_overall_accuracy_standard_error_ratio_estimator(self, validation_gdf_categorical):
         expected = 0.08465616732800196
 
-        actual = calculate_overall_accuracy_standard_error(validation_gdf_categorical, 'Map', 'Val', 'Weight')
+        actual = calculate_overall_accuracy_standard_error_ratio_estimator(validation_gdf_categorical, 'Map', 'Val', 'Weight')
+
+        assert actual == expected
+
+
+class TestCalculateOverallAccuracyStandardErrorStratifiedEstimator:
+    def test_returns_correct_overall_accuracy_standard_error_stratified_estimator(self,
+                                                                                  count_confusion_matrix_df_olofsson,
+                                                                                  weighted_confusion_matrix_df_olofsson):
+        # NOTE: from Olofsson (2014), overall accuracy margin of error in section 5.2.1 divided by 1.96. Difference in
+        #       value can be attributed to rounding in article
+        expected = 0.009430416308439325
+
+        actual = calculate_overall_accuracy_standard_error_stratified_estimator(weighted_confusion_matrix_df_olofsson,
+                                                                                count_confusion_matrix_df_olofsson)
 
         assert actual == expected
 
@@ -1092,26 +1410,25 @@ class TestCreateAccuracyTablePlot:
 
 class TestCreateOverallAccuracyTable:
     # Test data for all three scenarios
-    test_data_overall_accuracy = [
+    test_data_overall_accuracy_ratio_estimator = [
         (ValidationScenario.EEA38, None,
-         pd.DataFrame([["EEA38", 0.63000, 0.165899]],
-         columns=[None, 'OA [%]', 'MoE [%]'],
-         index=[0])
+         pd.DataFrame([['EEA38', 0.63000, 0.165899]],
+         columns=[None, 'OA [%]', 'MoE [%]'])
          ),
         (ValidationScenario.BGR, 'BGR',
          pd.DataFrame([[1, 0.7, 0.2992452104879875], [2, 0.4, 0.3199866330541533], [3, 0.8, 0.261289774147543], [4, 0.6, 0.3200266488903697]],
-                      columns=['BGR', 'OA [%]', 'MoE [%]'],
-                      index=[0, 1, 2, 3])
+                      columns=['BGR', 'OA [%]', 'MoE [%]'])
          ),
         (ValidationScenario.VA, 'VA',
          pd.DataFrame([[1, 0.7, 0.2992452104879875], [2, 0.4, 0.3199866330541533], [3, 0.8, 0.261289774147543], [4, 0.6, 0.3200266488903697]],
-                      columns=['VA', 'OA [%]', 'MoE [%]'],
-                      index=[0, 1, 2, 3])
+                      columns=['VA', 'OA [%]', 'MoE [%]'])
          )
     ]
 
-    @pytest.mark.parametrize("scenario, group_column, expected", test_data_overall_accuracy)
-    def test_generates_files_for_overall_accuracy_table(self, mocker, monkeypatch, tmp_path, validation_gdf_categorical, scenario, group_column, expected):
+    @pytest.mark.parametrize('scenario, group_column, expected', test_data_overall_accuracy_ratio_estimator)
+    def test_generates_files_for_overall_accuracy_table_ratio_estimator(self, mocker, monkeypatch, tmp_path,
+                                                                        validation_gdf_categorical, scenario,
+                                                                        group_column, expected):
         clms_vse_repo = mocker.Mock()
 
         # Mock internal path to get local path
@@ -1122,32 +1439,68 @@ class TestCreateOverallAccuracyTable:
         monkeypatch.setattr(utils, 'get_internal_data_s3_path', mock_get_internal_data_s3_path)
         mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
 
-        # Add group column if needed, and create categorical data
-        if group_column:
-            group_column = scenario.name
-            validation_gdf_categorical[group_column] = validation_gdf_categorical['Weight'] / 1000
-
         expected['OA [%]'] = (expected['OA [%]'] * 100).round(1)
         expected['MoE [%]'] = (expected['MoE [%]'] * 100).round(1)
 
         # Create overall accuracy table
         create_overall_accuracy_table(clms_vse_repo, 4, 2, 'Blind', scenario, ConfusionMatrixType.Accuracy,
-                                      'Val', 'Weight', group_column, validation_gdf_categorical, 'Test', Counter())
+                                      'Val', 'Weight', group_column, validation_gdf_categorical, 'Test', Counter(),
+                                      EstimatorMethod.RatioEstimator, [1, 2, 3, 4])
 
         # Import overall accuracy table from output file
         output_file = list(tmp_path.glob('*'))[0]
         actual = pd.read_csv(output_file, skiprows=1)
         actual.columns = [col if col != f'Unnamed: {i}' else None for i, col in enumerate(actual.columns)]
 
-        if group_column:
-            actual[group_column] = actual[group_column].astype('int64')
+        # Assert both overall accuracy tables are equal
+        assert_frame_equal(expected, actual)
+
+    # Test data for all three scenarios
+    test_data_overall_accuracy_stratified_estimator = [
+        (ValidationScenario.EEA38, None,
+         pd.DataFrame([['EEA38', 94.7, 1.8]],
+         columns=[None, 'OA [%]', 'MoE [%]'])
+         ),
+        (ValidationScenario.BGR, 'BGR',
+         pd.DataFrame([['BGR', 94.7, 1.8]],
+                      columns=['BGR', 'OA [%]', 'MoE [%]'])
+         ),
+        (ValidationScenario.VA, 'VA',
+         pd.DataFrame([['VA', 94.7, 1.8]],
+                      columns=['VA', 'OA [%]', 'MoE [%]'])
+         )
+    ]
+
+    @pytest.mark.parametrize('scenario, group_column, expected', test_data_overall_accuracy_stratified_estimator)
+    def test_generates_files_for_overall_accuracy_table_stratified_estimator(self, mocker, monkeypatch, tmp_path,
+                                                                             validation_gdf_olofsson, scenario,
+                                                                             group_column, expected):
+        clms_vse_repo = mocker.Mock()
+
+        # Mock internal path to get local path
+        # NOTE: mocking with moto to store DataFrame to CSV results in following error: AttributeError: 'MockRawResponse' object has no attribute 'raw_headers'
+        def mock_get_internal_data_s3_path(key):
+            return tmp_path / key
+
+        monkeypatch.setattr(utils, 'get_internal_data_s3_path', mock_get_internal_data_s3_path)
+        mocker.patch.object(Path, 'upload_from', create=True)  # Mock upload from as Path doesn't have this method
+
+        # Create overall accuracy table
+        create_overall_accuracy_table(clms_vse_repo, 4, 2, 'Blind', scenario, ConfusionMatrixType.Accuracy,
+                                      'Val', 'Weight', group_column, validation_gdf_olofsson, 'Test', Counter(),
+                                      EstimatorMethod.StratifiedEstimator, [1, 2, 3, 4])
+
+        # Import overall accuracy table from output file
+        output_file = list(tmp_path.glob('*'))[0]
+        actual = pd.read_csv(output_file, skiprows=1)
+        actual.columns = [col if col != f'Unnamed: {i}' else None for i, col in enumerate(actual.columns)]
 
         # Assert both overall accuracy tables are equal
         assert_frame_equal(expected, actual)
 
 
 class TestSortAccuracyMatrixLabel:
-    @pytest.mark.parametrize("label, expected", [
+    @pytest.mark.parametrize('label, expected', [
         ('5', 5.0),                 # stringified int
         (5, 5.0),                   # actual int
         ('0.46', 0.46),             # decimal number

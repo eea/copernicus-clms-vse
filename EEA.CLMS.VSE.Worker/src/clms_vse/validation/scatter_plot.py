@@ -2,7 +2,7 @@
 Create scatter plots for continuous validation data
 
 The scenario defines how the results are aggregated, e.g. EEA38 returns results for whole dataset,
-BGR for each Biological region, VA for each Validation Area.
+BGR for each Biogeographical region, VA for each Validation Area.
 """
 from collections import Counter
 import os

@@ -126,7 +126,7 @@
     <div class="col-md-9">
         <InputSelect id="estimatorMethod" @bind-Value="NewProductLayerInput.EstimatorMethod" class="form-select">
             <option value="" disabled selected>-- Select Estimator Method --</option>
-            <option value="@EstimatorMethod.StratifiedEstimator" disabled>Stratified Estimator</option>
+            <option value="@EstimatorMethod.StratifiedEstimator">Stratified Estimator</option>
             <option value="@EstimatorMethod.RatioEstimatorWithIndicatorFunction">Ratio Estimator with Indicator Function</option>
         </InputSelect>
         <small class="form-text text-muted">Choose which estimator method to use for validation</small>
