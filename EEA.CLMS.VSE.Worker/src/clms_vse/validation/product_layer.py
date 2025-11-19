@@ -7,8 +7,6 @@ class ProductLayer(Enum):
     NOTE: this is the list currently hardcoded in the UI
     """
     BuildingBlockHeightModel = 'Building Block Height Model (BBHM)'
-    BuiltUp = 'Built Up (IBU)'
-    BuiltUpChange = 'Built Up Change (IBUC)'
     ClcStatus = 'CLC Status'
     ClcBbRaster = 'CLCplus BB Raster'
     ClcChange = 'CLC Change'
@@ -28,7 +26,11 @@ class ProductLayer(Enum):
     GrasslandMowingDates = 'Grassland Mowing Dates (GRAMD)'
     GrasslandMowingEvents = 'Grassland Mowing Events (GRAME)'
     HarvestAndBareSoil = 'Harvest and Bare Soil (HBS)'
-    ImperviousnessChange = 'Imperviousness Change (IMC)'
+    HerbaceousCover = 'Herbaceous Cover (HER)'
+    ImperviousBuiltUp = 'Impervious Built-Up (IBU)'
+    ImperviousBuiltUpChange = 'Impervious Built-Up Change (IBUC)'
+    ImperviousnessChange = 'Imperviousness Change (IMDC)'
+    ImperviousnessChangeClassified = 'Imperviousness Change Classified (IMCC)'
     ImperviousnessDensity = 'Imperviousness Density (IMD)'
     N2kChange = 'N2K Change'
     N2kStatus = 'N2K Status'
@@ -42,7 +44,7 @@ class ProductLayer(Enum):
     TreeCoverChangeMask = 'Tree Cover Change Mask (TCCM)'
     TreeCoverDensity = 'Tree Cover Density (TCD)'
     UrbanAtlasChange = 'Urban Atlas Change'
-    UrbanAtlasStatus = 'Urban Atlas Status'
+    UrbanAtlasLandUseLandCover = 'Urban Atlas Land Cover/Land Use'
     WoodyVegetationLayer = 'Woody Vegetation Layer (WVL)'
 
 
@@ -56,7 +58,13 @@ PRODUCT_LAYER_EXCLUDED_VALUES = {
     ProductLayer.GrasslandChange: [255],
     ProductLayer.GrasslandMowingDates: [65535],
     ProductLayer.GrasslandMowingEvents: [255],
+    ProductLayer.HerbaceousCover: [255],
+    ProductLayer.ImperviousBuiltUp: [255],
+    ProductLayer.ImperviousBuiltUpChange: [255],
+    ProductLayer.ImperviousnessDensity: [255],
+    ProductLayer.ImperviousnessChangeClassified: [255],
     ProductLayer.TreeCoverDensity: [255],
     ProductLayer.SmallWoodyFeatures: [],
+    ProductLayer.UrbanAtlasLandUseLandCover: [],
     ProductLayer.WoodyVegetationLayer: [254, 255]
 }
