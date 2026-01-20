@@ -61,9 +61,10 @@ def main(job_id: int, step_id: int) -> tuple[bool, None | str]:
     product_layer_dataset_container = utils.get_product_layer_container(product_layer_dataset_access)
 
     # Create AWS session if raster is stored in external S3, otherwise create null context
+    # NOTE: endpoint ending with a slash leads to AccessDenied error when reading raster
     if not product_layer_dataset_access.is_using_internal_vse_service:
         aws_context = rasterio.Env(rasterio.session.AWSSession(
-            endpoint_url=product_layer_dataset_access.external_file_endpoint.removeprefix('https://'),
+            endpoint_url=product_layer_dataset_access.external_file_endpoint.removeprefix('https://').rstrip('/'),
             aws_access_key_id=product_layer_dataset_access.external_access_key_id,
             aws_secret_access_key=product_layer_dataset_access.external_secret
         ))

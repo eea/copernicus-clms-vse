@@ -15,7 +15,6 @@ import pandas as pd
 
 from clms_vse.repo.clmsvse_repo import ClmsVseRepo
 from clms_vse.repo.file_type import VALIDATION_FILE_MAPPING
-from clms_vse.repo.product_layer_type import ProductLayerType
 from clms_vse.validation import utils
 from clms_vse.validation.clms_vse_exception import ClmsVseException
 
@@ -59,12 +58,14 @@ def main(job_id: int, step_id: int) -> tuple[bool, None | str]:
         logger.info("Retrieving validation filepaths from database")
         validation_filepaths = clms_vse_repo.get_job_validation_files(job_id)
 
+        # NOTE: Urban Atlas field to extract is code_<year>
+        # TODO: Will need a user input or a product mapping if inconsistent between products
+        value_field = utils.VECTOR_FIELD_TO_EXTRACT.format(year=product_layer_dataset_access.years)
+
         for file_type, validation_file in validation_filepaths.items():
             logger.info("Extracting values from vector layer(s) for validation file: %s", validation_file)
             extracted_validation_gdfs = intersect_validation_points_with_vector_layers(
-                validation_file,
-                vector_files
-            )
+                validation_file, vector_files, value_field)
 
             # Concatenate into a single layer with WGS84 projection
             logger.info("Create single extracted validation GeoDataFrame")
@@ -115,13 +116,14 @@ def get_product_layer_vectors_in_container(filepath: Path | CloudPath, years: st
     pattern_gpkg = f'*_?{years}_*{version}.gpkg'  # Case is ignored in Copernicus QC tool
 
     vector_files = list(filepath.glob(pattern_gpkg, case_sensitive=False))
+    # TODO: converting to string might be an issue if reading from external bucket, we will need to have a different AWS session to read the gpkgs
     vector_files = [str(f) for f in vector_files]
 
     return vector_files
 
 
-def intersect_validation_points_with_vector_layers(validation_file: Path | CloudPath, vector_files: list[Path | str]) \
-        -> list[gpd.GeoDataFrame]:
+def intersect_validation_points_with_vector_layers(validation_file: Path | CloudPath, vector_files: list[Path | str],
+                                                   value_field: str) -> list[gpd.GeoDataFrame]:
     """
     Extract values from multiple vector layers for each validation layer in a given validation file.
 
@@ -133,7 +135,6 @@ def intersect_validation_points_with_vector_layers(validation_file: Path | Cloud
     extracted_validation_gdfs = []
     used_vector_files = set()
     uid_field = utils.UID_FIELD
-    value_field = utils.VECTOR_FIELD_TO_EXTRACT
 
     for validation_layer in fiona.listlayers(str(validation_file)):
         logger.info("Processing validation layer: %s", validation_layer)
@@ -161,7 +162,7 @@ def intersect_validation_points_with_vector_layers(validation_file: Path | Cloud
 
             used_vector_files.add(str(vector_file))
 
-            joined = extract_value_by_point_intersection(vector_gdf, validation_gdf)
+            joined = extract_value_by_point_intersection(vector_gdf, validation_gdf, value_field)
 
             non_null_rows = joined[pd.notna(joined[value_field])]
             joined_dfs.append(non_null_rows)
@@ -183,22 +184,22 @@ def intersect_validation_points_with_vector_layers(validation_file: Path | Cloud
     return extracted_validation_gdfs
 
 
-def extract_value_by_point_intersection(vector_gdf: gpd.GeoDataFrame, validation_gdf: gpd.GeoDataFrame) \
-        -> gpd.GeoDataFrame:
+def extract_value_by_point_intersection(vector_gdf: gpd.GeoDataFrame, validation_gdf: gpd.GeoDataFrame,
+                                        value_field: str) -> gpd.GeoDataFrame:
     """
     Spatially join validation points and vector features to extract values at each point.
     """
-    if utils.VECTOR_FIELD_TO_EXTRACT not in vector_gdf.columns:
-        raise ClmsVseException(f"Expected field '{utils.VECTOR_FIELD_TO_EXTRACT}' not found in the vector layer.")
+    if value_field not in vector_gdf.columns:
+        raise ClmsVseException(f"Expected field '{value_field}' not found in the vector layer.")
 
     joined = gpd.sjoin(
         validation_gdf,
-        vector_gdf[[utils.VECTOR_FIELD_TO_EXTRACT, 'geometry']],
+        vector_gdf[[value_field, 'geometry']],
         how='left',
         predicate='intersects'
     )
 
-    result = joined[[utils.UID_FIELD, utils.VECTOR_FIELD_TO_EXTRACT]]
+    result = joined[[utils.UID_FIELD, value_field]]
     return result
 
 

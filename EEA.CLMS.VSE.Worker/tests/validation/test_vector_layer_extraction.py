@@ -55,6 +55,7 @@ class TestMain:
             return pd.Series({
                 'is_product_layer_data_compressed': True,
                 'is_using_internal_vse_service': True,
+                'years': '2018',
                 'product_layer_dataset_path': '',
             })
 
@@ -170,6 +171,7 @@ class TestMain:
             return pd.Series({
                 'is_product_layer_data_compressed': True,
                 'is_using_internal_vse_service': False,
+                'years': '2018',
                 'product_layer_dataset_path': '',
                 'external_access_key_id': 'test',
                 'external_secret': 'test',
@@ -322,6 +324,7 @@ class TestGetProductLayerVectorsInContainer:
 
         assert sorted(actual) == sorted(expected)
 
+
 class TestIntersectValidationPointsWithVectorLayers:
     @pytest.fixture
     def validation_file(self, data_folder):
@@ -333,7 +336,7 @@ class TestIntersectValidationPointsWithVectorLayers:
 
         expected = [0, 0, 0, 1.0, 1.0, 1.0, 1.0]
 
-        actual_gdf = intersect_validation_points_with_vector_layers(validation_file, [vector])
+        actual_gdf = intersect_validation_points_with_vector_layers(validation_file, [vector], 'code_2018')
 
         actual = actual_gdf[0]['Map'].tolist()
 
@@ -345,10 +348,7 @@ class TestIntersectValidationPointsWithVectorLayers:
         vector_path = f'zip://{vector_zip}!/vector_dataset_does_not_match_validation_layer_crs.gpkg'
 
         with pytest.raises(ClmsVseException, match=r"No vector files matched CRS .* for validation layer"):
-            intersect_validation_points_with_vector_layers(
-                validation_file,
-                [vector_path]
-            )
+            intersect_validation_points_with_vector_layers(validation_file, [vector_path], 'code_2018')
 
     def test_raises_if_validation_layer_missing_uid_field(self, data_folder):
         validation_file_missing_uid_field = Path(data_folder) / 'validation_missing_uid_field.gpkg'
@@ -357,31 +357,30 @@ class TestIntersectValidationPointsWithVectorLayers:
         vector_path = f'zip://{vector_zip}!/product_layer_vector.gpkg'
 
         with pytest.raises(ClmsVseException, match="does not contain required UID field"):
-            intersect_validation_points_with_vector_layers(
-                validation_file_missing_uid_field,
-                [vector_path]
-            )
+            intersect_validation_points_with_vector_layers(validation_file_missing_uid_field, [vector_path],
+                                                           'code_2018')
+
 
 class TestExtractValueByPointIntersection:
     @pytest.fixture
     def validation_gdf(self):
         # One point inside and one outside the polygon
         return gpd.GeoDataFrame({
-            utils.UID_FIELD: [1, 2],
+            'POINT_ID': [1, 2],
             'geometry': [Point(0.5, 0.5), Point(2, 2)]
         }, geometry='geometry', crs='EPSG:3035')
 
     @pytest.fixture
     def vector_gdf(self):
         return gpd.GeoDataFrame({
-            utils.VECTOR_FIELD_TO_EXTRACT: [1],
+            'code_2018': [1],
             'geometry': [Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])]
         }, geometry='geometry', crs='EPSG:3035')
 
     def test_intersection_values_correct(self, validation_gdf, vector_gdf):
-        result = extract_value_by_point_intersection(vector_gdf, validation_gdf)
+        result = extract_value_by_point_intersection(vector_gdf, validation_gdf, 'code_2018')
 
-        values = result.sort_values(utils.UID_FIELD)[utils.VECTOR_FIELD_TO_EXTRACT].tolist()
+        values = result.sort_values('POINT_ID')['code_2018'].tolist()
         # First point intersects, second one doesn't
         assert values[0] == 1
         assert pd.isna(values[1])
@@ -391,8 +390,9 @@ class TestExtractValueByPointIntersection:
             'geometry': [Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])]
         }, geometry='geometry', crs='EPSG:3035')
 
-        with pytest.raises(ClmsVseException, match=rf"Expected field '{utils.VECTOR_FIELD_TO_EXTRACT}' not found"):
-            extract_value_by_point_intersection(vector_gdf, validation_gdf)
+        with pytest.raises(ClmsVseException, match=rf"Expected field 'code' not found"):
+            extract_value_by_point_intersection(vector_gdf, validation_gdf, 'code')
+
 
 class TestExtractSinglePointValues:
     def test_raises_on_conflicting_values(self):
