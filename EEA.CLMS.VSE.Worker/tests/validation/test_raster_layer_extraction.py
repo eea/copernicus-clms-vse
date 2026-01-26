@@ -687,14 +687,6 @@ class TestExtractMeanValueInPolygons:
 
         assert_series_equal(actual_series, expected_series)
 
-    def test_raises_clms_vse_exception_if_selecting_more_than_16_values(self, raster_vrt, validation_polygons_filepath):
-        validation_gdf = geopandas.read_file(validation_polygons_filepath).buffer(2)
-
-        with pytest.raises(ClmsVseException) as e:
-            extract_mean_value_in_polygons(raster_vrt, validation_gdf, [254, 255])
-
-        assert 'Too many values selected: 24' in str(e.value)
-
 
 class TestMeanExcludingInvalidValues:
     test_data_no_invalid = (
@@ -707,7 +699,7 @@ class TestMeanExcludingInvalidValues:
 
     @pytest.mark.parametrize('array, expected', test_data_no_invalid)
     def test_returns_correct_mean_value_when_no_values_to_exclude(self, array, expected):
-        actual = mean_excluding_invalid(array, [], 8)
+        actual = mean_excluding_invalid(array, [])
 
         assert actual == expected
 
@@ -722,7 +714,7 @@ class TestMeanExcludingInvalidValues:
         array = numpy.ma.masked_array([[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]],
                                       mask=[[0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 0], [0, 0, 0, 0]])
 
-        actual = mean_excluding_invalid(array, invalid_values, 8)
+        actual = mean_excluding_invalid(array, invalid_values)
 
         assert actual == expected
 
@@ -737,6 +729,6 @@ class TestMeanExcludingInvalidValues:
         array = numpy.ma.masked_array([[1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3, 4]],
                                       mask=[[0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 0], [0, 0, 0, 0]])
 
-        actual = mean_excluding_invalid(array, invalid_values, 8)
+        actual = mean_excluding_invalid(array, invalid_values)
 
         assert numpy.isnan(actual)

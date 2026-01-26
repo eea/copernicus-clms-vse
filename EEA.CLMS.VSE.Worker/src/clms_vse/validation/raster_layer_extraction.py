@@ -294,36 +294,33 @@ def extract_mean_value_in_polygons(raster: str, validation_gdf: gpd.GeoDataFrame
         resolution = src.res
     if resolution[0] != resolution[1]:
         raise ClmsVseException(f"Raster cell size is not square {resolution}")
-    expected_num_cells = int((40 / round(resolution[0])) ** 2)
-    pixel_num_threshold = int(expected_num_cells / 2)
 
     # NOTE: Using a negative buffer value of 0.1 as it is unlikely that rasters have a resolution around this value,
     #       otherwise buffer size should be set to some percentage of the grid resolution
     zonal_stats = rasterstats.zonal_stats(validation_gdf.buffer(-0.1), raster, stats='count',
-                                          add_stats={'mean_excluding_invalid': lambda x: mean_excluding_invalid(x, invalid_values, pixel_num_threshold)},
+                                          add_stats={'mean_excluding_invalid': lambda x: mean_excluding_invalid(x, invalid_values)},
                                           all_touched=True)
     stats_df = pd.DataFrame(zonal_stats)
-
-    # Check the number of selected cells is correct
-    if (stats_df['count'] > expected_num_cells).any():
-        raise ClmsVseException(f"Too many values selected: {stats_df['count'].max()} - expected maximum {expected_num_cells}")
 
     return stats_df['mean_excluding_invalid']
 
 
-def mean_excluding_invalid(masked_array: numpy.ma.MaskedArray, invalid_values: list[int],
-                           pixel_num_threshold: int) -> float:
+def mean_excluding_invalid(masked_array: numpy.ma.MaskedArray, invalid_values: list[int]) -> float:
     """
     Calculate mean of values in masked array, excluding invalid values.
     If the number of valid values is below the threshold, then return np.nan
     """
+    # Count number of non-masked elements
+    nonmasked_count = masked_array.count()
+    pixel_num_threshold = int(nonmasked_count / 2)  # rounds down
+
     # Mask invalid values
     invalid_mask = numpy.isin(masked_array, invalid_values)
     masked_array[invalid_mask] = numpy.ma.masked
 
     # Mean is not calculated if the number of valid values is below threshold
-    valid_count = (~masked_array.mask).sum()
-    if valid_count < pixel_num_threshold:
+    valid_count = masked_array.count()
+    if valid_count <= pixel_num_threshold:
         return np.nan
 
     return masked_array.mean()

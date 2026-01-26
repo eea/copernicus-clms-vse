@@ -10,6 +10,7 @@ dependencies:
   - gdal
   - geopandas=0.14
   - numpy=2.0  # specified version because of issue with shapely, https://github.com/shapely/shapely/issues/2098
+  - pandas=2.3  # Pandas 3.x contains breaking changes
   - plottable
   - psycopg2
   - pypandoc
