@@ -43,6 +43,9 @@ internal class Program
 
         builder.AddSharedServices();
 
+        // add front-end validators
+        builder.AddFrontEndValidators();
+
         builder.AddFileServices(new S3FileConfigurationService(
                 builder.Configuration["AWS_REGION"],
                 builder.Configuration["INTERNAL_DATA_S3_SERVICEURL"],

@@ -19,9 +19,10 @@ public interface IValidationDatasetService
     /// Gets the version IDs and names for a given product layer
     /// </summary>
     /// <param name="productLayerId">The ID of the available product layer</param>
+    /// <param name="throwOnNotFound">Throw an exception if the validation dataset version is not found</param>
     /// <returns>A dictionary where the key is the version ID and the value is the version name</returns>
     /// <exception cref="InvalidOperationException">Thrown when there is an issue accessing the database</exception>
-    Task<Dictionary<int, string>> GetAllValidationDatasetVersionNameAndIds(int productLayerId);
+    Task<Dictionary<int, string>> GetAllValidationDatasetVersionNameAndIds(int productLayerId, bool throwOnNotFound);
 
     /// <summary>
     /// Gets a page/subset of validation dataset displays

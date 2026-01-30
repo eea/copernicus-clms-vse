@@ -1,0 +1,118 @@
+﻿@using EEA.CLMS.VSE.Core.Models
+
+
+<div class="row mb-3">
+    <div class="col-md-3">
+        <label class="form-label">
+            Aggregated Classes <span class="text-muted">(optional)</span>
+        </label>
+        <small class="form-text text-muted d-block">
+            Define grouped classes. Values that are not included are treated as individual classes.
+        </small>
+    </div>
+
+    <div class="col-md-9">
+        @for (var index = 0; index < Categories.Count; index++)
+        {
+            var item = Categories[index];
+
+            <div class="border rounded p-2 mb-2" @key="item">
+                <!-- Input row -->
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label mb-1 small">Class name</label>
+                        <input class="form-control form-control-sm"
+                               value="@item.DisplayName"
+                               @oninput="e => item.DisplayName = e.Value?.ToString() ?? string.Empty" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label mb-1 small">Values</label>
+
+                        <div class="input-group input-group-sm">
+                            <input class="form-control"
+                                   placeholder="Enter value"
+                                   @bind="item.PendingValue"
+                                   @bind:event="oninput" />
+
+                            <button type="button"
+                                    class="btn btn-outline-secondary"
+                                    @onclick="() => AddValue(item)">
+                                Add
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="col-md-2 d-flex justify-content-end">
+                        <button type="button"
+                                class="btn btn-sm btn-outline-danger"
+                                @onclick="() => Remove(item)">
+                            Remove
+                        </button>
+                    </div>
+                </div>
+
+                @if (item.Values.Any())
+                {
+                    <div class="row mt-2">
+                        <div class="col-md-6 offset-md-4">
+                            @foreach (var value in item.Values)
+                            {
+                                <span class="badge bg-secondary me-1 mb-1">
+                                    @value
+                                    <button type="button"
+                                            class="btn-close btn-close-white btn-sm ms-1"
+                                            @onclick="() => RemoveValue(item, value)">
+                                    </button>
+                                </span>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+
+        <button type="button"
+                class="btn btn-sm btn-outline-primary mt-2"
+                @onclick="Add">
+            + Add aggregated class
+        </button>
+    </div>
+</div>
+
+
+@code {
+    [Parameter]
+    public List<AggregatedCategoryInputModel> Categories { get; set; } = new();
+
+    private void Add()
+    {
+        Categories.Add(new AggregatedCategoryInputModel());
+    }
+
+    private void Remove(AggregatedCategoryInputModel item)
+    {
+        Categories.Remove(item);
+    }
+
+    private void AddValue(AggregatedCategoryInputModel item)
+    {
+        // Check the input is an integer
+        if (int.TryParse(item.PendingValue, out var value))
+        {
+            // Prevent duplicates
+            if (!item.Values.Contains(value))
+            {
+                item.Values.Add(value);
+            }
+        }
+
+        // Clear the input field so a new value can be entered
+        item.PendingValue = string.Empty;
+    }
+
+    private void RemoveValue(AggregatedCategoryInputModel item, int value)
+    {
+        item.Values.Remove(value);
+    }
+}

@@ -1,4 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿using EEA.CLMS.VSE.Core.Models;
+using System.Diagnostics.CodeAnalysis;
 
 namespace EEA.CLMS.VSE.Core.ServiceData;
 
@@ -22,6 +23,7 @@ public class JobEditInfo
     public FileDisplay? ValidationReport { get; set; }
 
     public List<decimal>? BinBoundaries { get; set; }
+    public List<AggregatedCategoryInputModel>? AggregatedCategories { get; set; }
 
     /// <summary>
     /// Determines whether the first bin boundary should be treated as its own bin

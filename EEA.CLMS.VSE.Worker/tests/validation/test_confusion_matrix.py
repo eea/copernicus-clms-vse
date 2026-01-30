@@ -3,6 +3,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import geopandas
+from geopandas.testing import assert_geodataframe_equal
 import numpy as np
 import pandas as pd
 from pandas.testing import assert_frame_equal
@@ -20,6 +21,7 @@ from clms_vse.validation.confusion_matrix import (
     ConfusionMatrixType,
     main,
     add_missing_classes,
+    apply_aggregated_categories,
     calculate_accuracy,
     calculate_accuracy_standard_error_ratio_estimator,
     calculate_accuracy_standard_error_stratified_estimator,
@@ -210,6 +212,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
         mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
         mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
+        mocker.patch.object(ClmsVseRepo, 'get_job_aggregated_categories', return_value=[])
 
         # Mock internal path to get local path
         # NOTE: mocking with moto to store DataFrame to CSV results in following error: AttributeError: 'MockRawResponse' object has no attribute 'raw_headers'
@@ -332,6 +335,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
         mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
         mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
+        mocker.patch.object(ClmsVseRepo, 'get_job_aggregated_categories', return_value=[])
 
         # Mock internal path to get local path
         # NOTE: mocking with moto to store DataFrame to CSV results in following error: AttributeError: 'MockRawResponse' object has no attribute 'raw_headers'
@@ -456,6 +460,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
         mock_insert_step_file = mocker.patch.object(ClmsVseRepo, 'insert_step_file')
         mock_insert_step_activity = mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
+        mocker.patch.object(ClmsVseRepo, 'get_job_aggregated_categories', return_value=[])
 
         # Mock internal path to get local path
         # NOTE: mocking with moto to store DataFrame to CSV results in following error: AttributeError: 'MockRawResponse' object has no attribute 'raw_headers'
@@ -483,6 +488,77 @@ class TestMain:
         mock_insert_step_activity.assert_called_once_with(2, ActivityType.ObjectCreated,
                                                           f'{expected_step_count} files created: {expected_file_count-1} CSV, '
                                                           f'{expected_file_count-1} PNG, 1 DOCX')
+
+    @pytest.mark.parametrize('estimator_method', [EstimatorMethod.RatioEstimator, EstimatorMethod.StratifiedEstimator])
+    def test_applies_aggregated_categories_to_weighted_confusion_matrix_categorical(self, monkeypatch, mocker,
+                                                                                    extracted_validation_filepath_categorical,
+                                                                                    extracted_report_style_template_filepath,
+                                                                                    tmp_path, estimator_method):
+        def mock_get_job_extracted_validation_files(*args):
+            return {
+                FileType.ExtractedBlindValidation: extracted_validation_filepath_categorical
+            }
+
+        def mock_get_report_style_template(*args):
+            return extracted_report_style_template_filepath
+
+        # Capture the post-aggregation confusion matrix dataframe that would be written to CSV
+        captured_result_dfs = []
+
+        def capture_create_output_csv(result_df, *args, **kwargs):
+            captured_result_dfs.append(result_df.copy(deep=True))
+
+        mocker.patch.object(ClmsVseRepo, 'check_database_connection', return_value=True)
+        monkeypatch.setattr(ClmsVseRepo, 'get_job_extracted_validation_files', mock_get_job_extracted_validation_files)
+        mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='CLC18_Val')
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Forest Type (FTY)')
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.CategoricalRaster)
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_estimator_method', return_value=estimator_method)
+        mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
+        mocker.patch.object(ClmsVseRepo, 'insert_step_file')
+        mocker.patch.object(ClmsVseRepo, 'insert_step_activity')
+
+        mocker.patch.object(
+            ClmsVseRepo,
+            'get_job_aggregated_categories',
+            return_value=[
+                {'DisplayName': 'test_class_1', 'Values': [1, 2]},
+                {'DisplayName': 'test_class_2', 'Values': [6, 7]},
+            ]
+        )
+
+        mocker.patch.object(
+            clms_vse.validation.confusion_matrix,
+            'create_output_csv',
+            side_effect=capture_create_output_csv
+        )
+        def mock_get_internal_data_s3_path(key):
+            return tmp_path / key
+
+        monkeypatch.setattr(utils, 'get_internal_data_s3_path', mock_get_internal_data_s3_path)
+        mocker.patch.object(Path, 'upload_from', create=True)
+
+        main(4, 2, scenario='EEA38', confusion_matrix_type=ConfusionMatrixType.Weighted.value)
+
+        result_df = captured_result_dfs[0]
+
+        # Get a set of all row/column labels
+        labels = set(result_df.index.astype(str)) | set(result_df.columns.astype(str))
+
+        # Aggregated classes should exist
+        assert 'test_class_1' in labels
+        assert 'test_class_2' in labels
+        assert 'Total' in labels
+
+        # Unmapped values should still exist as separate classes
+        assert '3' in labels
+        assert '5' in labels
+
+        # Mapped values should not appear anymore
+        assert '1' not in labels
+        assert '2' not in labels
+        assert '6' not in labels
+        assert '7' not in labels
 
     test_data_accuracy_continuous = [
         ('EEA38', 5, 3, ('EEA38', 'Overall')),
@@ -563,6 +639,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.CategoricalRaster)
         mocker.patch.object(ClmsVseRepo, 'get_job_product_estimator_method', return_value=EstimatorMethod.RatioEstimator)
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
+        mocker.patch.object(ClmsVseRepo, 'get_job_aggregated_categories', return_value=[])
 
         with pytest.raises(ClmsVseException) as e:
             main(4, 2, scenario='EEA38', confusion_matrix_type=ConfusionMatrixType.Accuracy.value)
@@ -1547,3 +1624,95 @@ class TestCoerceAxisLabelsToInt:
     def test_list_coercion(self, input_labels, expected_labels):
         actual_labels = coerce_axis_labels_to_int(input_labels)
         assert actual_labels == expected_labels
+
+
+class TestApplyAggregatedCategories:
+    def test_maps_values_and_updates_classes(self, validation_gdf_categorical):
+        job_aggregated_categories = [
+            {'DisplayName': 'test_class_1', 'Values': [1, 2]},
+            {'DisplayName': 'test_class_2', 'Values': [3, 4]}
+        ]
+
+        original_gdf = validation_gdf_categorical.copy(deep=True)
+
+        updated_gdf = apply_aggregated_categories(
+            validation_gdf_categorical,
+            job_aggregated_categories=job_aggregated_categories,
+            columns=['Map', 'Val']
+        )
+
+        # Replace values with their expected class names
+        mapping = {
+            1: 'test_class_1',
+            2: 'test_class_1',
+            3: 'test_class_2',
+            4: 'test_class_2'
+        }
+
+        expected_gdf = original_gdf.copy(deep=True)
+        expected_gdf['Map'] = original_gdf['Map'].map(mapping).fillna(original_gdf['Map'])
+        expected_gdf['Val'] = original_gdf['Val'].map(mapping).fillna(original_gdf['Val'])
+
+        assert_geodataframe_equal(updated_gdf, expected_gdf, check_dtype=False)
+
+    def test_keeps_unmapped_values_unchanged(self, validation_gdf_categorical):
+        job_aggregated_categories = [
+            {'DisplayName': 'test_class_1', 'Values': [1, 2]}
+            # Leave 3 and 4 unmapped
+        ]
+
+        original_gdf = validation_gdf_categorical.copy(deep=True)
+
+        updated_gdf = apply_aggregated_categories(
+            validation_gdf_categorical,
+            job_aggregated_categories=job_aggregated_categories,
+            columns=['Map', 'Val']
+        )
+
+        mapping = {
+            1: 'test_class_1',
+            2: 'test_class_1',
+        }
+
+        expected_gdf = original_gdf.copy(deep=True)
+        # Replace values with their expected class names, ignoring values not in a class
+        expected_gdf['Map'] = original_gdf['Map'].map(mapping).fillna(original_gdf['Map'])
+        expected_gdf['Val'] = original_gdf['Val'].map(mapping).fillna(original_gdf['Val'])
+
+        assert_geodataframe_equal(updated_gdf, expected_gdf, check_dtype=False)
+
+    def test_raises_when_value_appears_in_multiple_aggregations(self, validation_gdf_categorical):
+        overlapping = [
+            {'DisplayName': 'test_class_1', 'Values': [1, 2]},
+            {'DisplayName': 'test_class_2', 'Values': [2, 3]}  # 2 appears in both
+        ]
+
+        with pytest.raises(ClmsVseException) as exc:
+            apply_aggregated_categories(
+                validation_gdf_categorical,
+                job_aggregated_categories=overlapping,
+                columns=['Map', 'Val']
+            )
+
+        assert 'appears in more than one aggregated class' in str(exc.value)
+
+    def test_maps_single_value_and_uses_display_name(self, validation_gdf_categorical):
+        job_aggregated_categories = [
+            {'DisplayName': 'test_class_1', 'Values': [1]},
+        ]
+
+        original_gdf = validation_gdf_categorical.copy(deep=True)
+
+        updated_gdf = apply_aggregated_categories(
+            validation_gdf_categorical,
+            job_aggregated_categories=job_aggregated_categories,
+            columns=['Map', 'Val']
+        )
+
+        mapping = {1: 'test_class_1'}
+
+        expected_gdf = original_gdf.copy(deep=True)
+        expected_gdf['Map'] = original_gdf['Map'].map(mapping).fillna(original_gdf['Map'])
+        expected_gdf['Val'] = original_gdf['Val'].map(mapping).fillna(original_gdf['Val'])
+
+        assert_geodataframe_equal(updated_gdf, expected_gdf, check_dtype=False)

@@ -76,6 +76,26 @@
                 </div>
             </div>
             <div class="row mb-3">
+                <label class="col-md-4 col-form-label">Aggregated Categories</label>
+                <div class="col-md-8">
+                    <select class="form-control light-background" disabled readonly multiple>
+                        @if (_aggregatedCategories != null && _aggregatedCategories.Any())
+                        {
+                            foreach (var category in _aggregatedCategories)
+                            {
+                                <option>
+                                    @category.DisplayName: @string.Join(", ", category.Values)
+                                </option>
+                            }
+                        }
+                        else
+                        {
+                            <option>No aggregated categories</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="row mb-3">
                 <label class="col-md-4 col-form-label">First Bin Separate</label>
                 <div class="col-md-8">
                     <select class="form-control light-background" disabled readonly>
@@ -509,6 +529,7 @@
     private string _productLayerDisplayName;
     private string _validationAlgorithmDisplayName;
     private List<decimal>? _binBoundaries;
+    private List<AggregatedCategoryInputModel>? _aggregatedCategories;
     private bool _firstBinSeparate;
     private UploadedFile? _qcToolOutputJsonFile;
     private List<UploadedFile> _supportingDocumentationFiles = new();
@@ -587,6 +608,7 @@
         _productLayerDisplayName = jobEditInfo.ProductLayerDisplayName;
         _validationAlgorithmDisplayName = jobEditInfo.ValidationAlgorithmDisplayName;
         _binBoundaries = jobEditInfo.BinBoundaries;
+        _aggregatedCategories = jobEditInfo.AggregatedCategories;
         _firstBinSeparate = jobEditInfo.IsFirstBinSeparate;
         if (jobEditInfo.QcToolOutputJson != null)
         {

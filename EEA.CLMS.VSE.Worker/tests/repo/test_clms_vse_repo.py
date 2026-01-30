@@ -159,3 +159,98 @@ class TestGetJobBinBoundaries:
         actual = clms_vse_repo.get_job_bin_boundaries(1)
 
         assert actual is None
+
+
+class TestGetJobAggregatedCategories:
+    def test_raises_runtime_error_if_no_validation_job_found(self, monkeypatch):
+        def mock_execute_select(*args):
+            return pd.DataFrame(columns=["aggregated_categories"])
+
+        monkeypatch.setattr(ClmsVseRepo, "execute_select", mock_execute_select)
+
+        clms_vse_repo = ClmsVseRepo()
+
+        with pytest.raises(RuntimeError) as e:
+            clms_vse_repo.get_job_aggregated_categories(1)
+
+        assert "No validation_job found with id 1" in str(e.value)
+
+    def test_returns_empty_list_if_aggregated_categories_is_none(self, monkeypatch):
+        def mock_execute_select(*args):
+            return pd.DataFrame([{"aggregated_categories": None}])
+
+        monkeypatch.setattr(ClmsVseRepo, "execute_select", mock_execute_select)
+
+        clms_vse_repo = ClmsVseRepo()
+
+        result = clms_vse_repo.get_job_aggregated_categories(1)
+
+        assert result == []
+
+    def test_raises_value_error_if_display_name_missing(self, monkeypatch):
+        def mock_execute_select(*args):
+            return pd.DataFrame([{
+                "aggregated_categories": [
+                    {"Values": [1, 2, 3]}
+                ]
+            }])
+
+        monkeypatch.setattr(ClmsVseRepo, "execute_select", mock_execute_select)
+
+        clms_vse_repo = ClmsVseRepo()
+
+        with pytest.raises(ValueError) as e:
+            clms_vse_repo.get_job_aggregated_categories(1)
+
+        assert "Aggregated category at index 0 must contain DisplayName and Values" in str(e.value)
+
+    def test_raises_value_error_if_values_missing(self, monkeypatch):
+        def mock_execute_select(*args):
+            return pd.DataFrame([{
+                "aggregated_categories": [
+                    {"DisplayName": "Test 1"}
+                ]
+            }])
+
+        monkeypatch.setattr(ClmsVseRepo, "execute_select", mock_execute_select)
+
+        clms_vse_repo = ClmsVseRepo()
+
+        with pytest.raises(ValueError) as e:
+            clms_vse_repo.get_job_aggregated_categories(1)
+
+        assert "Aggregated category at index 0 must contain DisplayName and Values" in str(e.value)
+
+    def test_raises_value_error_if_values_is_not_a_list(self, monkeypatch):
+        def mock_execute_select(*args):
+            return pd.DataFrame([{
+                "aggregated_categories": [
+                    {"DisplayName": "Test 1", "Values": "1,2,3"},
+                ]
+            }])
+
+        monkeypatch.setattr(ClmsVseRepo, "execute_select", mock_execute_select)
+
+        clms_vse_repo = ClmsVseRepo()
+
+        with pytest.raises(ValueError) as e:
+            clms_vse_repo.get_job_aggregated_categories(1)
+
+        assert "Values for aggregated category 'Test 1' must be a list" in str(e.value)
+
+    def test_returns_categories_if_valid(self, monkeypatch):
+        categories = [
+            {"DisplayName": "Test 1", "Values": ["1", "2"]},
+            {"DisplayName": "Test 2", "Values": ["3"]}
+        ]
+
+        def mock_execute_select(*args):
+            return pd.DataFrame([{"aggregated_categories": categories}])
+
+        monkeypatch.setattr(ClmsVseRepo, "execute_select", mock_execute_select)
+
+        clms_vse_repo = ClmsVseRepo()
+
+        result = clms_vse_repo.get_job_aggregated_categories(123)
+
+        assert result == categories

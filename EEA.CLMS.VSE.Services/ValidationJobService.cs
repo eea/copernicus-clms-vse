@@ -130,6 +130,7 @@ public class ValidationJobService : IValidationJobService
         }
 
         validationJobEditInfo.BinBoundaries = job.BinBoundaries?.ToList();
+        validationJobEditInfo.AggregatedCategories = string.IsNullOrWhiteSpace(job.AggregatedCategories) ? null : JsonSerializer.Deserialize<List<AggregatedCategoryInputModel>>(job.AggregatedCategories);
         validationJobEditInfo.IsFirstBinSeparate = job.IsFirstBinSeparate;
 
 
@@ -155,6 +156,7 @@ public class ValidationJobService : IValidationJobService
         validationJob.CreatedAt = DateTime.UtcNow;
         validationJob.BinBoundaries = inputModel.BinBoundaries?.Any() == true ? inputModel.BinBoundaries.ToArray() : null;
         validationJob.IsFirstBinSeparate = inputModel.IsFirstBinSeparate;
+        validationJob.AggregatedCategories = inputModel.AggregatedCategories?.Any() == true ? JsonSerializer.Serialize(inputModel.AggregatedCategories) : null;
 
         var currentUserInfo = await _userService.GetCurrentUserInfo();
         string userId = currentUserInfo.Id;

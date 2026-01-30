@@ -6,6 +6,8 @@
 @using EEA.CLMS.VSE.Web.Components.Shared
 @using Microsoft.AspNetCore.Authorization
 @using EEA.CLMS.VSE.Core
+@using System.ComponentModel.DataAnnotations
+@using EEA.CLMS.VSE.Core.Validation
 
 @rendermode InteractiveServer
 
@@ -14,6 +16,7 @@
 @inject IValidationJobService ValidationJobService
 @inject IValidationDatasetService ValidationDatasetService
 @inject IQueueProducer<VseJobQueueMessage> QueueProducer;
+@inject IJobInputModelValidator JobInputModelValidator
 
 @attribute [Authorize(Roles = "User, Admin")]
 
@@ -97,6 +100,15 @@
                             </button>
                             <ValidationMessage For="() => NewJobInput.BinBoundaries" class="text-danger" />
                         </div>
+                    </div>
+                }
+
+                @if (_showAggregatedCategories)
+                {
+                    <div class="mb-4">
+                        <AggregatedCategoriesEditor Categories="NewJobInput.AggregatedCategories" />
+
+                        <ValidationMessage For="() => NewJobInput.AggregatedCategories" class="text-danger d-block mt-2" />
                     </div>
                 }
 
@@ -269,6 +281,8 @@
     private string? _fileValidationMessage;
     private List<UploadedFile> _supportingDocumentationFiles = new List<UploadedFile>();
 
+    private bool _showAggregatedCategories = false;
+
     protected override async Task OnInitializedAsync()
     {
         await base.OnInitializedAsync();
@@ -285,7 +299,7 @@
         int productLayerId = Convert.ToInt32(newValue);
         if (productLayerId > 0)
         {
-            ValidationDatasets = await ValidationDatasetService.GetAllValidationDatasetVersionNameAndIds(productLayerId);
+            ValidationDatasets = await ValidationDatasetService.GetAllValidationDatasetVersionNameAndIds(productLayerId, false);
         }
         else
         {
@@ -305,6 +319,18 @@
             _showBinInput = false;
             NewJobInput.IsBinInputRequired = false;
             NewJobInput.BinBoundaries.Clear();
+        }
+
+        // Enable the categories UI when the selected product layer is of type categorical raster or vector
+        _showAggregatedCategories =
+            productLayer.ProductLayerType == ProductLayerType.CategoricalRaster ||
+            productLayer.ProductLayerType == ProductLayerType.CategoricalVector;
+
+        NewJobInput.IsAggregatedCategoryInputRequired = _showAggregatedCategories;
+
+        if (!_showAggregatedCategories)
+        {
+            NewJobInput.AggregatedCategories.Clear();
         }
 
         // Reset the selected version when changing the validation dataset
@@ -404,12 +430,15 @@
     {
         try
         {
-            // Check that bins are in ascending order
-            if (NewJobInput.BinBoundaries.Any() && !AreBinsAscending(NewJobInput.BinBoundaries))
+            var validationErrors = JobInputModelValidator.Validate(NewJobInput);
+
+            if (validationErrors.Any())
             {
-                _errorMessage = "Bin boundaries must be in ascending order.";
+                _errorMessage = string.Join("\n", validationErrors.Select(error => error.ErrorMessage));
                 if (errorModalRef != null)
+                {
                     await errorModalRef.ShowModalAsync();
+                }
                 return;
             }
 
@@ -421,8 +450,11 @@
                 ValidationDatasetAlgorithmId = NewJobInput.ValidationDatasetAlgorithmId,
                 QcToolOutputFileId = NewJobInput.QcToolOutputFileId,
                 SupportingDocumentationFileIds = NewJobInput.SupportingDocumentationFileIds,
+                IsBinInputRequired = NewJobInput.IsBinInputRequired,
                 BinBoundaries = NewJobInput.BinBoundaries,
-                IsFirstBinSeparate = NewJobInput.IsFirstBinSeparate
+                IsFirstBinSeparate = NewJobInput.IsFirstBinSeparate,
+                IsAggregatedCategoryInputRequired = NewJobInput.IsAggregatedCategoryInputRequired,
+                AggregatedCategories = NewJobInput.AggregatedCategories
             };
 
             // Store the uploaded supporting documentation file IDs in the input model
@@ -502,15 +534,4 @@
             // Default rounding mode is bankers rounding so set it explicitly to AwayFromZero
             NewJobInput.BinBoundaries[index] = Math.Round(value, 2, MidpointRounding.AwayFromZero);
     }
-
-    private bool AreBinsAscending(List<decimal> bins)
-    {
-        for (int i = 1; i < bins.Count; i++)
-        {
-            if (bins[i] <= bins[i - 1])
-                return false;
-        }
-        return true;
-    }
-
 }

@@ -1,7 +1,9 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 using EEA.CLMS.VSE.Core;
+using EEA.CLMS.VSE.Core.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace EEA.CLMS.VSE.Data.Core.Entities;
@@ -24,6 +26,8 @@ public class ValidationJob
     public string? CreatedBy { get; set; }
     public decimal[]? BinBoundaries { get; set; } = null;
     public bool IsFirstBinSeparate { get; set; }
+
+    public string? AggregatedCategories { get; set; }
 
     // Navigation properties
     public ProductLayer ProductLayer { get; set; }

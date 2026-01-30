@@ -43,9 +43,9 @@ public class ValidationDatasetService : IValidationDatasetService
     }
 
 
-    public async Task<Dictionary<int, string>> GetAllValidationDatasetVersionNameAndIds(int productLayerId)
+    public async Task<Dictionary<int, string>> GetAllValidationDatasetVersionNameAndIds(int productLayerId, bool throwOnNotFound)
     {
-        var validationDataset = await _validationDatasetRepository.GetByProductLayerId(productLayerId, true);
+        var validationDataset = await _validationDatasetRepository.GetByProductLayerId(productLayerId, throwOnNotFound);
         var results = new Dictionary<int, string>();
 
         if (validationDataset == null)

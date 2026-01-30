@@ -88,6 +88,11 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
     logger.info("Retrieving the report style template")
     report_style_template = clms_vse_repo.get_report_style_template(logger)
 
+    # Get the aggregated categories if applicable
+    job_aggregated_categories = None
+    if product_layer_type in (ProductLayerType.CategoricalRaster, ProductLayerType.CategoricalVector):
+        job_aggregated_categories = clms_vse_repo.get_job_aggregated_categories(job_id)
+
     # Get excluded values for product layer if defined
     logger.info("Getting excluded values for product layer")
     product_layer = ProductLayer(product_layer_name)
@@ -127,10 +132,17 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
                     validation_gdf[[val_column, utils.MAP_COLUMN]].astype(int)
                 )
 
+                if job_aggregated_categories:
+                    validation_gdf = apply_aggregated_categories(
+                        validation_gdf,
+                        job_aggregated_categories=job_aggregated_categories,
+                        columns=[val_column, utils.MAP_COLUMN]
+                    )
+
                 all_row_classes = pd.unique(pd.concat([
                     validation_gdf[val_column],
-                    validation_gdf[utils.MAP_COLUMN]]
-                ).values).tolist()
+                    validation_gdf[utils.MAP_COLUMN],
+                ]).values).tolist()
 
             # If continuous data, categorise into bins
             elif product_layer_type == ProductLayerType.ContinuousRaster:
@@ -229,6 +241,48 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
     logger.info("--- End ---")
 
     return True, None
+
+
+def apply_aggregated_categories(validation_gdf: geopandas.GeoDataFrame, job_aggregated_categories: list[dict],
+                                columns: list[str]) -> geopandas.GeoDataFrame():
+    """
+    Combine multiple raw category values into aggregated classes.
+
+    Expected job_aggregated_categories format:
+    [
+        {
+            "DisplayName": "Category name",
+            "Values": [1, 2, 3]
+        },
+        ...
+    ]
+
+    If a value is not present in job_aggregated_categories, it is kept unchanged.
+    """
+
+    value_to_aggregated = {}
+
+    for index, category in enumerate(job_aggregated_categories):
+        display_name = category['DisplayName']
+        values = category['Values']
+
+        for raw_value in values:
+            if raw_value in value_to_aggregated:
+                raise ClmsVseException(
+                    f"Value {raw_value} appears in more than one aggregated class"
+                )
+
+            # Map the raw value to its aggregated display name for later replacement
+            value_to_aggregated[raw_value] = display_name
+
+    # Apply value replacement
+    for column_name in columns:
+        validation_gdf[column_name] = validation_gdf[column_name].map(
+            # Map each value to its aggregated class if defined else keep the original value
+            lambda value: value_to_aggregated.get(value, value)
+        )
+
+    return validation_gdf
 
 
 def categorise_columns_into_bins(validation_gdf: geopandas.GeoDataFrame, columns: list[str],

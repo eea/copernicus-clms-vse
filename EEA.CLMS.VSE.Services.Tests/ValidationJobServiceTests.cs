@@ -133,6 +133,7 @@ public class ValidationJobServiceTests
             // Arrange
             int validationJobId = 1;
             var validationJob = _fixture.Create<ValidationJob>();
+            validationJob.AggregatedCategories = null;
             _validationJobRepository.GetById(validationJobId, true).Returns(validationJob);
 
             _validationStepRepository.GetValidationStepsByValidationJobId(validationJob.ValidationJobId).Returns(new List<ValidationStep>

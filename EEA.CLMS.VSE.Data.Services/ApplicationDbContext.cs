@@ -36,6 +36,10 @@ public class ApplicationDbContext : IdentityDbContext<AspNetUser>
         builder.HasPostgresExtension("postgis");
         builder.ToSnakeCaseNames();
 
+        builder.Entity<ValidationJob>()
+            .Property(x => x.AggregatedCategories)
+            .HasColumnType("jsonb");
+
         // Explicitly map entities to their corresponding table
         builder.Entity<Boundary>().ToTable("boundary");
         builder.Entity<ProductLayer>().ToTable("product_layer");

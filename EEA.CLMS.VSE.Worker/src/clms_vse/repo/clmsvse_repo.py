@@ -581,3 +581,34 @@ class ClmsVseRepo(DbRepo):
         results = self.execute_select(query, values)
 
         return results.iloc[0, 0]
+
+    def get_job_aggregated_categories(self, job_id: int) -> list[dict]:
+        """
+        Get aggregated categories for the specified job.
+
+        Returns an empty list if none are defined.
+        """
+        sql = """
+            SELECT aggregated_categories
+            FROM validation_job
+            WHERE validation_job_id = %s
+        """
+
+        df = self.execute_select(sql, (job_id,))
+
+        if df.empty:
+            raise RuntimeError(f"No validation_job found with id {job_id}")
+
+        categories = df.iloc[0]['aggregated_categories']
+
+        if categories is None:
+            return []
+
+        for index, category in enumerate(categories):
+            if 'DisplayName' not in category or 'Values' not in category:
+                raise ValueError(f"Aggregated category at index {index} must contain DisplayName and Values")
+
+            if not isinstance(category['Values'], list):
+                raise ValueError(f"Values for aggregated category '{category.get('DisplayName')}' must be a list")
+
+        return categories
