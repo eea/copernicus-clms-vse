@@ -1,0 +1,217 @@
+﻿@page "/Account/RegisterFirstUser"
+@using Microsoft.AspNetCore.Identity
+@using EEA.CLMS.VSE.Data.Core.Entities
+@using EEA.CLMS.VSE.Web.Authentication
+@using System.ComponentModel.DataAnnotations
+@using EEA.CLMS.VSE.Services.MailerServices
+
+@using EEA.CLMS.VSE.Core.Validation
+@inject SignInManager<AspNetUser> SignInManager
+@inject ILogger<Login> Logger
+@inject IConfiguration Configuration
+@inject IdentityRedirectManager RedirectManager
+@inject RoleManager<IdentityRole> RoleManager;
+@inject UserManager<AspNetUser> UserManager
+@inject IUserStore<AspNetUser> UserStore
+@inject IVseMailerService MailerService
+
+<HeadContent>
+    <link rel="stylesheet" href="dist/css/login-page.min.css"/>
+</HeadContent>
+
+<PageTitle>Register first user</PageTitle>
+<StatusMessage Message="@message"/>
+<h2>Create initial administrator account</h2>
+
+@if (IsFirstRun)
+{
+    <div class="row">
+        <div class="col-md-4">
+            <EditForm Model="Input" FormName="reset-password" OnValidSubmit="CreateInitialAdminUser" method="post">
+                <DataAnnotationsValidator/>
+                <ValidationSummary class="text-danger" role="alert"/>
+                <div class="form-floating mb-3">
+                    <InputText @bind-Value="Input.Email" class="form-control" autocomplete="off"
+                               placeholder="Email address"/>
+                    <label for="recovery-code" class="form-label">Email Address</label>
+                    <ValidationMessage For="() => Input.Email" class="text-danger"/>
+                </div>
+                <div class="form-floating mb-3">
+                    <InputText id="password" type="password" @bind-Value="Input.Password" class="form-control"
+                               autocomplete="current-password" aria-required="true" placeholder="password"/>
+                    <label for="password" class="form-label">Password</label>
+                    <ValidationMessage For="() => Input.Password" class="text-danger"/>
+                </div>
+                <div class="form-floating mb-3">
+                    <InputText id="password" type="password" @bind-Value="Input.RepeatPassword" class="form-control"
+                               autocomplete="current-password" aria-required="true" placeholder="repeat password"/>
+                    <label for="password" class="form-label">Repeat Password</label>
+                    <ValidationMessage For="() => Input.RepeatPassword" class="text-danger"/>
+                </div>
+                <div class="form-floating mb-3">
+                    <InputSelect id="loginProvider" @bind-Value="Input.LoginMethod" class="form-control">
+                        <option value="">Select login method...</option>
+                        @foreach (var loginMethod in _loginMethods)
+                        {
+                            <option value="@loginMethod.Key">@loginMethod.Value</option>
+                        }
+                    </InputSelect>
+                    <label for="loginProvider" class="form-label">Login Method</label>
+                    <ValidationMessage For="() => Input.LoginMethod" class="text-danger"/>
+                </div>
+                <button type="submit" class="w-100 btn btn-lg btn-primary">Create initial admin user</button>
+            </EditForm>
+        </div>
+    </div>
+}
+else
+{
+    <div class="row">
+        <div class="col-md-4">
+            <p>System already set up with at least one user</p>
+        </div>
+    </div>
+}
+
+@code {
+    private bool IsFirstRun;
+    private string? message;
+    private ExternalLoginInfo? externalLoginInfo;
+    private Dictionary<string, string> _loginMethods = new();
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if(bool.TryParse(Configuration["AUTHENTICATION_ENABLE_LOCAL_LOGIN"], out _))
+        {
+            _loginMethods.Add("UsernameAndPassword", "Username and Password");
+        }
+
+        if (!UserManager.Users.Any())
+        {
+            IsFirstRun = true;
+        }
+
+        externalLoginInfo = await SignInManager.GetExternalLoginInfoAsync();
+        if (externalLoginInfo != null)
+        {
+            _loginMethods.Add(externalLoginInfo.ProviderKey, externalLoginInfo.ProviderDisplayName);
+        }
+
+    }
+
+    private async Task<bool> EnsureRoles()
+    {
+        await RoleManager.CreateAsync(new IdentityRole("Admin"));
+        await RoleManager.CreateAsync(new IdentityRole("User"));
+
+        return true;
+    }
+
+    private AspNetUser CreateUser()
+    {
+        try
+        {
+            return Activator.CreateInstance<AspNetUser>();
+        }
+        catch
+        {
+            throw new InvalidOperationException($"Can't create an instance of '{nameof(AspNetUser)}'. " +
+                                                $"Ensure that '{nameof(AspNetUser)}' is not an abstract class and has a parameterless constructor");
+        }
+    }
+
+    private IUserEmailStore<AspNetUser> GetEmailStore()
+    {
+        if (!UserManager.SupportsUserEmail)
+        {
+            throw new NotSupportedException("The default UI requires a user store with email support.");
+        }
+
+        return (IUserEmailStore<AspNetUser>)UserStore;
+    }
+
+    private async Task CreateInitialAdminUser()
+    {
+        var emailStore = GetEmailStore();
+        var user = CreateUser();
+
+        await UserStore.SetUserNameAsync(user, Input.Email, CancellationToken.None);
+        await emailStore.SetEmailAsync(user, Input.Email, CancellationToken.None);
+
+        var result = await UserManager.CreateAsync(user);
+        if (result.Succeeded)
+        {
+            string userId = await UserManager.GetUserIdAsync(user);
+            await MailerService.SendConfirmationEmail(userId);
+
+            // ensure all the roles exist
+            await EnsureRoles();
+
+            // if they're the first user of the system, add them as an admin
+            if (UserManager.Users.Count() == 1)
+            {
+                await UserManager.AddToRoleAsync(user, "Admin");
+            }
+
+            // If account confirmation is required, we need to show the link if we don't have a real email sender
+            if (UserManager.Options.SignIn.RequireConfirmedAccount)
+            {
+                RedirectManager.RedirectTo("Account/RegisterConfirmation", new Dictionary<string, object?> { ["email"] = Input.Email });
+            }
+
+            if (externalLoginInfo != null)
+            {
+                // set up their external login provider
+                result = await UserManager.AddLoginAsync(user, externalLoginInfo);
+                if (result.Succeeded)
+                {
+                    Logger.LogInformation("User created an account using {Name} provider.", externalLoginInfo.LoginProvider);
+                }
+            }
+            else
+            {
+                // otherwise, set their password
+                result = await UserManager.AddPasswordAsync(user, Input.Password);
+                if (result.Succeeded)
+                {
+                    await UserManager.SetLockoutEndDateAsync(user, null);
+                    await UserManager.UpdateAsync(user);
+                }
+                else
+                {
+                    message = $"Error: {string.Join(",", result.Errors.Select(error => error.Description))}";
+                    return;
+                }
+            }
+
+            RedirectManager.RedirectTo("Account/Login");
+        }
+
+        message = $"Error: {string.Join(",", result.Errors.Select(error => error.Description))}";
+    }
+
+    private sealed class InputModel
+    {
+        [Required]
+        [EmailAddress]
+        public string Email { get; set; } = "";
+
+        [Required]
+        [PasswordPolicy]
+        [DataType(DataType.Password)]
+        public string Password { get; set; } = "";
+
+        [DataType(DataType.Password)]
+        [Compare("Password", ErrorMessage = "The password and confirmation password do not match.")]
+        public string RepeatPassword { get; set; } = "";
+
+        [Required(ErrorMessage = "The Login Method field is required.")]
+        public string LoginMethod { get; set; } = "";
+    }
+}

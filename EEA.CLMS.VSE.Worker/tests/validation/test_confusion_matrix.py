@@ -34,6 +34,7 @@ from clms_vse.validation.confusion_matrix import (
     calculate_stratum_indicator_sample_variance,
     categorise_columns_into_bins,
     coerce_axis_labels_to_int,
+    convert_weight_column,
     create_accuracy_table_plot,
     create_confusion_matrix_plot,
     create_count_confusion_matrix,
@@ -1670,14 +1671,14 @@ class TestApplyAggregatedCategories:
         )
 
         mapping = {
-            1: 'test_class_1',
-            2: 'test_class_1',
+            '1': 'test_class_1',
+            '2': 'test_class_1',
         }
 
         expected_gdf = original_gdf.copy(deep=True)
         # Replace values with their expected class names, ignoring values not in a class
-        expected_gdf['Map'] = original_gdf['Map'].map(mapping).fillna(original_gdf['Map'])
-        expected_gdf['Val'] = original_gdf['Val'].map(mapping).fillna(original_gdf['Val'])
+        expected_gdf['Map'] = original_gdf['Map'].astype(str).map(mapping).fillna(original_gdf['Map'].astype(str))
+        expected_gdf['Val'] = original_gdf['Val'].astype(str).map(mapping).fillna(original_gdf['Val'].astype(str))
 
         assert_geodataframe_equal(updated_gdf, expected_gdf, check_dtype=False)
 
@@ -1709,10 +1710,108 @@ class TestApplyAggregatedCategories:
             columns=['Map', 'Val']
         )
 
-        mapping = {1: 'test_class_1'}
+        mapping = {'1': 'test_class_1'}
 
         expected_gdf = original_gdf.copy(deep=True)
-        expected_gdf['Map'] = original_gdf['Map'].map(mapping).fillna(original_gdf['Map'])
-        expected_gdf['Val'] = original_gdf['Val'].map(mapping).fillna(original_gdf['Val'])
+        expected_gdf['Map'] = original_gdf['Map'].astype(str).map(mapping).fillna(original_gdf['Map'].astype(str))
+        expected_gdf['Val'] = original_gdf['Val'].astype(str).map(mapping).fillna(original_gdf['Val'].astype(str))
 
         assert_geodataframe_equal(updated_gdf, expected_gdf, check_dtype=False)
+
+    def test_duplicate_values_detected_using_different_types(self, validation_gdf_categorical):
+        overlapping = [
+            {'DisplayName': 'A', 'Values': [1]},
+            {'DisplayName': 'B', 'Values': ['1']},
+        ]
+
+        with pytest.raises(ClmsVseException):
+            apply_aggregated_categories(
+                validation_gdf_categorical,
+                job_aggregated_categories=overlapping,
+                columns=['Map']
+            )
+
+    def test_output_values_are_strings_after_mapping(self, validation_gdf_categorical):
+        job_aggregated_categories = [
+            {'DisplayName': 'A', 'Values': [1]},
+        ]
+
+        result = apply_aggregated_categories(
+            validation_gdf_categorical,
+            job_aggregated_categories=job_aggregated_categories,
+            columns=['Map']
+        )
+
+        assert all(isinstance(value, str) for value in result['Map'])
+
+    def test_unmapped_values_are_string_normalised(self, validation_gdf_categorical):
+        # Only map value 1 and leave others untouched
+        job_aggregated_categories = [
+            {'DisplayName': 'A', 'Values': [1]},
+        ]
+
+        result = apply_aggregated_categories(
+            validation_gdf_categorical,
+            job_aggregated_categories=job_aggregated_categories,
+            columns=['Map']
+        )
+        # Unmapped values e.g. 3 should still exist and now be strings
+        assert '3' in result['Map'].unique()
+        assert 3 not in result['Map'].unique()
+
+    def test_display_name_same_as_raw_value_merges(self, validation_gdf_categorical):
+        # Map value 2 into display name '1' which already exists as a raw value
+        job_aggregated_categories = [
+            {'DisplayName': '1', 'Values': [2]},
+        ]
+
+        original = validation_gdf_categorical.copy(deep=True)
+
+        result = apply_aggregated_categories(
+            validation_gdf_categorical,
+            job_aggregated_categories=job_aggregated_categories,
+            columns=['Map']
+        )
+
+        # Values originally equal to 2 should now map to '1'
+        mask_2 = original['Map'] == 2
+        assert (result.loc[mask_2, 'Map'] == '1').all()
+
+        # Values originally equal to 1 should remain '1'
+        mask_1 = original['Map'] == 1
+        assert (result.loc[mask_1, 'Map'] == '1').all()
+
+    def test_multiple_columns_are_mapped_consistently(self, validation_gdf_categorical):
+        # Values 1 and 2 should be grouped into class 'A'
+        job_aggregated_categories = [
+            {'DisplayName': 'A', 'Values': [1, 2]},
+        ]
+
+        # Apply aggregation to both 'Map' and 'Val' columns
+        result = apply_aggregated_categories(
+            validation_gdf_categorical,
+            job_aggregated_categories=job_aggregated_categories,
+            columns=['Map', 'Val']
+        )
+
+        # Check that all values in each column are either 'A' (mapped from 1 and 2)
+        # or '3' or '4' (unmapped values converted to strings)
+        assert set(result['Map'].unique()) <= {'A', '3', '4'}
+        assert set(result['Val'].unique()) <= {'A', '3', '4'}
+
+
+class TestValidateAndConvertWeightColumn:
+
+    def test_valid_numeric_values(self):
+        df = pd.DataFrame({"weight": ["1.2", "3.5", "5.7"]})
+
+        result = convert_weight_column(df, "weight")
+
+        assert result["weight"].dtype == float
+        assert result["weight"].tolist() == [1.2, 3.5, 5.7]
+
+    def test_raises_on_invalid_values(self):
+        df = pd.DataFrame({"weight": ["1.1", "invalid", "5.3"]})
+
+        with pytest.raises(ClmsVseException, match="Failed to convert weight column"):
+            convert_weight_column(df, "weight")

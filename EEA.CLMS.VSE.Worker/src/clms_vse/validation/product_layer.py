@@ -36,6 +36,7 @@ class ProductLayer(Enum):
     N2kStatus = 'N2K Status'
     PbsrChange = 'PBSR Change'
     PermanentBareSoilAndRock = 'Permanent Bare Soil and Rock (PBSR)'
+    ProtectedAreas = 'Protected Areas (PA)'
     RiparianZonesChange = 'Riparian Zones Change'
     RiparianZonesStatus = 'Riparian Zones Status'
     SmallLandscapeFeatures = 'Small Landscape Features (SLF)'
@@ -63,8 +64,9 @@ PRODUCT_LAYER_EXCLUDED_VALUES = {
     ProductLayer.ImperviousBuiltUpChange: [255],
     ProductLayer.ImperviousnessDensity: [255],
     ProductLayer.ImperviousnessChangeClassified: [255],
-    ProductLayer.TreeCoverDensity: [255],
+    ProductLayer.ProtectedAreas: [],
     ProductLayer.SmallWoodyFeatures: [],
+    ProductLayer.TreeCoverDensity: [255],
     ProductLayer.UrbanAtlasLandUseLandCover: [],
     ProductLayer.WoodyVegetationLayer: [254, 255]
 }

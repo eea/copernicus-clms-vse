@@ -20,18 +20,20 @@
                 <!-- Input row -->
                 <div class="row g-2 align-items-end">
                     <div class="col-md-4">
-                        <label class="form-label mb-1 small">Class name</label>
+                        <label class="form-label mb-1 small">Class name*</label>
                         <input class="form-control form-control-sm"
                                value="@item.DisplayName"
                                @oninput="e => item.DisplayName = e.Value?.ToString() ?? string.Empty" />
                     </div>
 
                     <div class="col-md-6">
-                        <label class="form-label mb-1 small">Values</label>
+                        <label class="form-label mb-1 small">Values*</label>
 
                         <div class="input-group input-group-sm">
-                            <input class="form-control"
+                            <input type="number"
+                                   class="form-control"
                                    placeholder="Enter value"
+                                   step="1"
                                    @bind="item.PendingValue"
                                    @bind:event="oninput" />
 
@@ -51,6 +53,17 @@
                         </button>
                     </div>
                 </div>
+
+                @if (!string.IsNullOrWhiteSpace(item.ErrorMessage))
+                {
+                    <div class="row">
+                        <div class="col-md-6 offset-md-4">
+                            <div class="text-danger small mt-1">
+                                @item.ErrorMessage
+                            </div>
+                        </div>
+                    </div>
+                }
 
                 @if (item.Values.Any())
                 {
@@ -97,15 +110,24 @@
 
     private void AddValue(AggregatedCategoryInputModel item)
     {
+        item.ErrorMessage = string.Empty;
+
         // Check the input is an integer
-        if (int.TryParse(item.PendingValue, out var value))
+        // The number input allows decimals or values such as 'e' or '-', so validate before adding
+        if (!int.TryParse(item.PendingValue, out var value))
         {
-            // Prevent duplicates
-            if (!item.Values.Contains(value))
-            {
-                item.Values.Add(value);
-            }
+            item.ErrorMessage = "Enter a valid whole number";
+            return;
         }
+
+        // Prevent duplicates
+        if (item.Values.Contains(value))
+        {
+            item.ErrorMessage = "Value already added";
+            return;
+        }
+
+        item.Values.Add(value);
 
         // Clear the input field so a new value can be entered
         item.PendingValue = string.Empty;

@@ -80,7 +80,6 @@ public class GeoPackageFileVerificationService : GenericFileVerificationService,
         }
     }
 
-    //TODO This could be moved to a more generic service
     /// <summary>
     /// Saves an uploaded file to a temporary location on the server.
     /// </summary>

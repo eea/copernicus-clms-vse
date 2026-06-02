@@ -83,7 +83,6 @@ public class ValidationJobRepository : IValidationJobRepository
         }
         await _applicationDbContext.SaveChangesAsync();
 
-        //TODO are we clearing VSEFile table too? What about blob storage?
         return true;
     }
 
@@ -113,7 +112,6 @@ public class ValidationJobRepository : IValidationJobRepository
 
         await _applicationDbContext.SaveChangesAsync();
 
-        //TODO are we clearing VSEFile table too? What about blob storage?
         return true;
     }
 

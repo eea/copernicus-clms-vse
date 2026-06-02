@@ -133,7 +133,6 @@
                             switch (columnType)
                             {
                                 case GenericTableColumnType.Text:
-                                    //TODO - will want to remove this "if", and make all tables consistently use type = Enum where appropriate
                                     if (value is Enum x)
                                     {
                                         @x.GetDescription()

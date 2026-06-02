@@ -13,46 +13,19 @@
 @inject SignInManager<AspNetUser> SignInManager
 @inject UserManager<AspNetUser> UserManager
 @inject IUserStore<AspNetUser> UserStore
-@inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
-@inject ILogger<ExternalLogin> Logger
 @inject IAspNetUserRepository AspNetUserRepository;
-@inject RoleManager<IdentityRole> RoleManager;
-@inject IVseMailerService MailerService
 
 <PageTitle>Register</PageTitle>
 
 <StatusMessage Message="@message"/>
 
-@if (IsFirstRun)
-{
-    <h1>Create initial administrator account</h1>
-    <hr/>
-    <div class="row">
-        <div class="col-md-4">
-            <StatusMessage Message="@message"/>
-            <EditForm Model="Input" FormName="reset-password" OnValidSubmit="CreateInitialAdminUser" method="post">
-                <DataAnnotationsValidator/>
-                <ValidationSummary class="text-danger" role="alert"/>
-                <div class="form-floating mb-3">
-                    <InputText @bind-Value="Input.Email" class="form-control" autocomplete="off" placeholder="Email address"/>
-                    <label for="recovery-code" class="form-label">Email Address</label>
-                    <ValidationMessage For="() => Input.Email" class="text-danger"/>
-                </div>
-                <button type="submit" class="w-100 btn btn-lg btn-primary">Create initial admin user</button>
-            </EditForm>
-        </div>
-    </div>
-}
-else
-{
-    <h1>Access denied</h1>
-    <hr/>
+<h1>Access denied</h1>
+<hr/>
 
-    <div class="alert alert-info">
-        You do not have access to the CLMS VSE, please contact an administrator of the system in order to gain access.
-    </div>
-}
+<div class="alert alert-info">
+    You do not have access to the CLMS VSE, please contact an administrator of the system in order to gain access.
+</div>
 
 @code {
     public const string LoginCallbackAction = "LoginCallback";
@@ -170,79 +143,6 @@ else
         }
 
         await AspNetUserRepository.UpdateLastLoginByNormalisedUsername(user.NormalizedUserName, DateTime.UtcNow);
-    }
-
-    private async Task CreateInitialAdminUser()
-    {
-        var emailStore = GetEmailStore();
-        var user = CreateUser();
-
-        await UserStore.SetUserNameAsync(user, Input.Email, CancellationToken.None);
-        await emailStore.SetEmailAsync(user, Input.Email, CancellationToken.None);
-
-        var result = await UserManager.CreateAsync(user);
-        if (result.Succeeded)
-        {
-            result = await UserManager.AddLoginAsync(user, externalLoginInfo);
-            if (result.Succeeded)
-            {
-                Logger.LogInformation("User created an account using {Name} provider.", externalLoginInfo.LoginProvider);
-
-                string userId = await UserManager.GetUserIdAsync(user);
-                await MailerService.SendConfirmationEmail(userId);
-
-                // ensure all the roles exist
-                await EnsureRoles();
-
-                // if they're the first user of the system, add them as an admin
-                if (UserManager.Users.Count() == 1)
-                {
-                    await UserManager.AddToRoleAsync(user, "Admin");
-                }
-
-                // If account confirmation is required, we need to show the link if we don't have a real email sender
-                if (UserManager.Options.SignIn.RequireConfirmedAccount)
-                {
-                    RedirectManager.RedirectTo("Account/RegisterConfirmation", new Dictionary<string, object?> { ["email"] = Input.Email });
-                }
-
-                await SignInManager.SignInAsync(user, false, externalLoginInfo.LoginProvider);
-                RedirectManager.RedirectTo(ReturnUrl);
-            }
-        }
-
-        message = $"Error: {string.Join(",", result.Errors.Select(error => error.Description))}";
-    }
-
-    private async Task<bool> EnsureRoles()
-    {
-        await RoleManager.CreateAsync(new IdentityRole("Admin"));
-        await RoleManager.CreateAsync(new IdentityRole("User"));
-
-        return true;
-    }
-
-    private AspNetUser CreateUser()
-    {
-        try
-        {
-            return Activator.CreateInstance<AspNetUser>();
-        }
-        catch
-        {
-            throw new InvalidOperationException($"Can't create an instance of '{nameof(AspNetUser)}'. " +
-                                                $"Ensure that '{nameof(AspNetUser)}' is not an abstract class and has a parameterless constructor");
-        }
-    }
-
-    private IUserEmailStore<AspNetUser> GetEmailStore()
-    {
-        if (!UserManager.SupportsUserEmail)
-        {
-            throw new NotSupportedException("The default UI requires a user store with email support.");
-        }
-
-        return (IUserEmailStore<AspNetUser>)UserStore;
     }
 
     private sealed class InputModel

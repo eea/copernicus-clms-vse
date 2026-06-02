@@ -487,7 +487,6 @@
 
     private bool _enableSubmitButton;
 
-    //TODO This is copied from the NewJob page - perhaps it could be stored once elsewhere to remove duplication
     private readonly string[] allowedFileTypes =
     {
         // Geospatial file formats
@@ -654,7 +653,6 @@
         // Get activities to display in the activities table
         await LoadActivityData(currentPage);
 
-        //TODO Do we need to add the job created_at date to the title?
         _editPageTitle = $"#{jobId} {_productLayerDisplayName} Validation";
 
         _breadcrumbSegments = new List<BreadcrumbSegment>

@@ -19,13 +19,6 @@ namespace EEA.CLMS.VSE.Services.Tests;
 public class ProductLayerServiceTests
 {
     private readonly IFixture _fixture;
-    private readonly IProductLayerRepository _productLayerRepository;
-    private readonly IS3FileManager _s3FileManager;
-    private readonly IS3FileManager _externals3Manager;
-    private readonly IS3FileConfigurationService _s3FileConfigurationService;
-    private readonly ILogger<ProductLayerService> _logger;
-    private readonly IProductLayerStepConfigurationService _productLayerStepConfigurationService;
-    private readonly IProductLayerValidationStepRepository _productLayerValidationStepRepository;
 
     protected ProductLayerServiceTests()
     {

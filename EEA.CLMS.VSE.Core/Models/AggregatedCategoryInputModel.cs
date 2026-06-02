@@ -17,5 +17,7 @@ namespace EEA.CLMS.VSE.Core.Models
         // UI-only helper, we don't store this in the database
         [JsonIgnore]
         public string PendingValue { get; set; } = string.Empty;
+
+        public string ErrorMessage { get; set; } = string.Empty;
     }
 }

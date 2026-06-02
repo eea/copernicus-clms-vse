@@ -56,16 +56,6 @@ internal static class IdentityComponentsEndpointRouteBuilderExtensions
             {
                 string authenticationMethod = user.FindFirstValue(ClaimTypes.AuthenticationMethod) ?? "";
 
-                // if they logged in via OpenIdConnect sign them out using the appropriate method
-                if (authenticationMethod == OpenIdConnectDefaults.AuthenticationScheme)
-                {
-                    string logoutUri = $"{configuration["AUTHENTICATION_OPENID_LOGOUT_URL"]}{context.Request.Scheme}://{context.Request.Host}/{returnUrl}&client_id={configuration["AUTHENTICATION_OPENID_CLIENTID"]}";
-
-                    // Sign out from both the local session and the OIDC provider
-                    await context.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme);
-                    await signInManager.SignOutAsync();
-                    return Results.Redirect(logoutUri);
-                }
                 if (authenticationMethod == "Microsoft")
                 {
                     // Sign out from both the local session and the EntraID provider

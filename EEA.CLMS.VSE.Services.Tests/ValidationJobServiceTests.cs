@@ -2,6 +2,7 @@
 using AutoFixture;
 using AutoFixture.AutoNSubstitute;
 using EEA.CLMS.VSE.Core;
+using EEA.CLMS.VSE.Core.Extensions;
 using EEA.CLMS.VSE.Core.Models;
 using EEA.CLMS.VSE.Core.ServiceData;
 using EEA.CLMS.VSE.Core.Services;
@@ -21,6 +22,7 @@ public class ValidationJobServiceTests
     private readonly IFixture _fixture;
     private readonly IValidationJobRepository _validationJobRepository;
     private readonly IValidationStepRepository _validationStepRepository;
+    private readonly IValidationModuleRepository _validationModuleRepository;
     private readonly IValidationDatasetRepository _validationDatasetRepository;
     private readonly IProductLayerValidationStepRepository _productLayerValidationStepRepository;
     private readonly IFileService _fileService;
@@ -35,6 +37,7 @@ public class ValidationJobServiceTests
         _fixture.Customize(new NoCircularReferencesCustomization());
         _validationJobRepository = _fixture.Freeze<IValidationJobRepository>();
         _validationStepRepository = _fixture.Freeze<IValidationStepRepository>();
+        _validationModuleRepository = _fixture.Freeze<IValidationModuleRepository>();
         _validationDatasetRepository = _fixture.Freeze<IValidationDatasetRepository>();
         _productLayerValidationStepRepository = _fixture.Freeze<IProductLayerValidationStepRepository>();
         _fileService = _fixture.Freeze<IFileService>();
@@ -151,11 +154,12 @@ public class ValidationJobServiceTests
             // Assert
             Assert.NotNull(result);
 
-            //TODO Renable these tests once it has been confirmed what exactly these attributes should contain
-            //Assert.Equal(validationJob.ProductLayer.FormattedProductLayerName, result.ProductLayerTypeDisplayName);
-            //Assert.Equal(validationJob.ValidationDatasetVersion.Version, result.ProductLayerDisplayName);
-            //TODO Use the function to format the version into e.g. "v20231222.199"
-            //Assert.Equal(validationJob.ValidationModule.Version.ToString(), result.ValidationAlgorithmDisplayName);
+            Assert.Equal(validationJob.ProductLayer.FormattedProductLayerName, result.ProductLayerTypeDisplayName);
+            Assert.Equal(validationJob.ValidationDatasetVersion.Version, result.ProductLayerDisplayName);
+            Assert.Equal(
+                validationJob.ValidationModule.CreatedOn.GetFormattedVersion(validationJob.ValidationModule.Version),
+                result.ValidationAlgorithmDisplayName
+            );
         }
     }
 
@@ -214,6 +218,80 @@ public class ValidationJobServiceTests
             Assert.Equal(jobId, result);
             await _validationJobRepository.Received(1).UpsertFileForJob(jobId, inputModel.QcToolOutputFileId, FileType.QCToolOutput);
             await _validationJobRepository.Received(1).AddOrRemoveJobSupportingDocumentation(jobId, inputModel.SupportingDocumentationFileIds);
+        }
+
+        [Fact]
+        public async Task CreateValidationJob_OnlyEnabledStepsAreInserted()
+        {
+            // arrange
+            int productLayerId = 1;
+            int jobId = 1;
+
+            var inputModel = _fixture.Create<JobInputModel>();
+            inputModel.ProductLayerId = productLayerId;
+
+            var dataset = _fixture.Create<ValidationDataset>();
+            var createdJob = _fixture.Create<ValidationJob>();
+            createdJob.ValidationJobId = jobId;
+
+            _validationDatasetRepository
+                .GetByProductLayerId(productLayerId, true)
+                .Returns(dataset);
+
+            _validationJobRepository
+                .Create(Arg.Any<ValidationJob>())
+                .Returns(createdJob);
+
+            _validationModuleRepository
+                .GetValidationModuleById(Arg.Any<int>())
+                .Returns(new ValidationModule{Version = 123});
+
+            _validationStepRepository
+                .GetValidationStepsByValidationJobId(jobId)
+                .Returns(new List<ValidationStep>());
+
+            _validationStepRepository
+                .BulkInsertValidationSteps(Arg.Any<ValidationStep[]>())
+                .Returns(true);
+
+            // mix of enabled + disabled
+            var enabledConfig1 = _fixture.Build<ProductLayerValidationStepConfiguration>()
+                .With(x => x.IsEnabled, true)
+                .Create();
+
+            var enabledConfig2 = _fixture.Build<ProductLayerValidationStepConfiguration>()
+                .With(x => x.IsEnabled, true)
+                .Create();
+
+            var disabledConfig = _fixture.Build<ProductLayerValidationStepConfiguration>()
+                .With(x => x.IsEnabled, false)
+                .Create();
+
+            var configs = new List<ProductLayerValidationStepConfiguration>
+                {
+                    enabledConfig1,
+                    disabledConfig,
+                    enabledConfig2
+                };
+
+            _productLayerValidationStepRepository
+                .GetProductLayerValidationStepConfigurationsByProductLayerId(productLayerId)
+                .Returns(configs);
+
+            var insertedSteps = Array.Empty<ValidationStep>();
+
+            _validationStepRepository
+                .When(x => x.BulkInsertValidationSteps(Arg.Any<ValidationStep[]>()))
+                .Do(call =>
+                {
+                    insertedSteps = call.Arg<ValidationStep[]>();
+                });
+
+            // act
+            await _validationJobService.CreateValidationJob(inputModel);
+
+            // assert
+            Assert.Equal(2, insertedSteps.Length);
         }
     }
 

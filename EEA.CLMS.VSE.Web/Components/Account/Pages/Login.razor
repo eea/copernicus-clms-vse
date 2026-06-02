@@ -35,17 +35,20 @@
                     <hr/>
                     <ValidationSummary class="text-danger" role="alert"/>
                     <div class="form-floating mb-3">
-                        <InputText id="email" type="email" @bind-Value="Input.Email" class="form-control" autocomplete="username" aria-required="true" placeholder="name@example.com"/>
+                        <InputText id="email" type="email" @bind-Value="Input.Email" class="form-control"
+                                   autocomplete="username" aria-required="true" placeholder="name@example.com"/>
                         <label for="email" class="form-label">Email</label>
                         <ValidationMessage For="() => Input.Email" class="text-danger"/>
                     </div>
                     <div class="form-floating mb-3">
-                        <InputText id="password" type="password" @bind-Value="Input.Password" class="form-control" autocomplete="current-password" aria-required="true" placeholder="password"/>
+                        <InputText id="password" type="password" @bind-Value="Input.Password" class="form-control"
+                                   autocomplete="current-password" aria-required="true" placeholder="password"/>
                         <label for="password" class="form-label">Password</label>
                         <ValidationMessage For="() => Input.Password" class="text-danger"/>
                     </div>
                     <div class="checkbox mb-3">
-                        <InputCheckbox id="rememberMe" @bind-Value="Input.RememberMe" class="darker-border-checkbox form-check-input"/>
+                        <InputCheckbox id="rememberMe" @bind-Value="Input.RememberMe"
+                                       class="darker-border-checkbox form-check-input"/>
                         <label class="form-check-label" for="rememberMe">Remember me</label>
                     </div>
 
@@ -87,6 +90,11 @@
     {
         // attempt to get configuration value for whether local login is enabled. It's disabled by default
         bool.TryParse(Configuration["AUTHENTICATION_ENABLE_LOCAL_LOGIN"], out _isLocalLoginAllowed);
+
+        if (!UserManager.Users.Any())
+        {
+            RedirectManager.RedirectTo("Account/RegisterFirstUser");
+        }
 
         if (HttpMethods.IsGet(HttpContext.Request.Method))
         {

@@ -185,7 +185,10 @@ public class ValidationJobService : IValidationJobService
 
         //Insert job steps, fire off to worker queue
         var productLayerSteps = await _productLayerValidationStepRepository.GetProductLayerValidationStepConfigurationsByProductLayerId(inputModel.ProductLayerId);
-        var validationSteps = productLayerSteps.Select(x => CreateValidationStepForProductLayerValidationStepConfiguration(createdValidationJob.ValidationJobId, x)).ToArray();
+        var validationSteps = productLayerSteps
+            .Where(x => x.IsEnabled)
+            .Select(x => CreateValidationStepForProductLayerValidationStepConfiguration(createdValidationJob.ValidationJobId, x))
+            .ToArray();
         var validationModule = await _validationModuleRepository.GetValidationModuleById(createdValidationJob.ValidationModuleId);
         await _validationStepRepository.BulkInsertValidationSteps(validationSteps);
         var retrievedValidationSteps = await _validationStepRepository.GetValidationStepsByValidationJobId(createdValidationJob.ValidationJobId);

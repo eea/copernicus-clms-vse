@@ -21,7 +21,6 @@ public class FileService : IFileService
 
     public FileDisplay GetFileDisplayForFile(VSEFile file)
     {
-        //TODO this probably belongs somewhere else. For now validationDatasetService is the only place which uses FileDisplay
         var fileDisplay = new FileDisplay();
         fileDisplay.VseFileId = file.VseFileId;
         fileDisplay.FileType = file.FileType;

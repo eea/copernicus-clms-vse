@@ -124,6 +124,14 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
                 (~validation_gdf[[val_column, utils.MAP_COLUMN]].isna()).all(axis=1)
             ]
 
+            # Convert the weight column to float
+            weight_column = scenario_parameters.weight_column
+
+            validation_gdf = convert_weight_column(
+                validation_gdf,
+                weight_column
+            )
+
             # If categorical data, compile a list of all unique categorical classes in the value and map columns
             all_row_classes = []
             if product_layer_type in (ProductLayerType.CategoricalRaster, ProductLayerType.CategoricalVector):
@@ -263,23 +271,32 @@ def apply_aggregated_categories(validation_gdf: geopandas.GeoDataFrame, job_aggr
     value_to_aggregated = {}
 
     for index, category in enumerate(job_aggregated_categories):
-        display_name = category['DisplayName']
+        display_name = str(category['DisplayName'])
         values = category['Values']
 
         for raw_value in values:
-            if raw_value in value_to_aggregated:
+            raw_value_str = str(raw_value)
+
+            if raw_value_str in value_to_aggregated:
                 raise ClmsVseException(
                     f"Value {raw_value} appears in more than one aggregated class"
                 )
 
             # Map the raw value to its aggregated display name for later replacement
-            value_to_aggregated[raw_value] = display_name
+            value_to_aggregated[raw_value_str] = display_name
 
     # Apply value replacement
+    # NOTE:
+    # If an aggregated class DisplayName matches an existing raw class value (e.g. '1'),
+    # then pd.crosstab() that is run later on will merge raw "1" values and aggregated values under the same
+    # label in the confusion matrix. This is intentional and allows raw classes to be
+    # merged into aggregated classes via naming.
     for column_name in columns:
-        validation_gdf[column_name] = validation_gdf[column_name].map(
-            # Map each value to its aggregated class if defined else keep the original value
-            lambda value: value_to_aggregated.get(value, value)
+        # Normalise to string so values like 1 and "1" do not diverge
+        validation_gdf[column_name] = (
+            validation_gdf[column_name]
+            .astype(str)
+            .map(lambda value: value_to_aggregated.get(value, value))
         )
 
     return validation_gdf
@@ -1147,3 +1164,21 @@ def coerce_axis_labels_to_int(labels: list[int | float | str]) -> list[int | str
         return label
 
     return [coerce_label(c) for c in labels]
+
+
+def convert_weight_column(validation_gdf: pd.DataFrame, weight_column: str) -> pd.DataFrame:
+    """
+    Convert the weight column to float.
+    Raises an error if any value cannot be converted.
+    """
+    try:
+        validation_gdf[weight_column] = pd.to_numeric(
+            validation_gdf[weight_column],
+            errors="raise"
+        )
+    except ValueError:
+        raise ClmsVseException(
+            f"Failed to convert weight column '{weight_column}' to float. Ensure all values are numeric."
+        )
+
+    return validation_gdf

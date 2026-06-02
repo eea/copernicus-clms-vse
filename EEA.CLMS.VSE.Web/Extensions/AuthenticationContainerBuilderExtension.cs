@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using EEA.CLMS.VSE.Core.Validation;
 using EEA.CLMS.VSE.Data.Core.Entities;
 using EEA.CLMS.VSE.Data.Services;
 using EEA.CLMS.VSE.Web.Authentication;
@@ -36,41 +37,17 @@ public static class AuthenticationContainerBuilderExtension
                 microsoftOptions.SignInScheme = IdentityConstants.ExternalScheme;
             });
         }
-        if (!string.IsNullOrEmpty(configuration["AUTHENTICATION_OPENID_AUTHORITY"]))
+
+        builder.Services.AddIdentityCore<AspNetUser>(options =>
         {
-            authenticationBuilder.AddOpenIdConnect(options =>
-            {
-                options.Authority = configuration["AUTHENTICATION_OPENID_AUTHORITY"];
-                options.SignInScheme = IdentityConstants.ExternalScheme;
-                options.SignOutScheme = IdentityConstants.ExternalScheme;
-                options.ClientId = configuration["AUTHENTICATION_OPENID_CLIENTID"];
-                options.ClientSecret = configuration["AUTHENTICATION_OPENID_CLIENTSECRET"];
-                options.ResponseType = "code";
-#if DEBUG
-                options.RequireHttpsMetadata = false;
-#endif
-                options.SkipUnrecognizedRequests = true;
-                options.SaveTokens = true;
-                options.Scope.Add("openid");
-                options.CallbackPath = "/Account/ExternalLogin";
-                options.SignedOutCallbackPath = "/Account/Logout";
-
-                if (Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") != "Development")
-                {
-                    options.NonceCookie.SecurePolicy = CookieSecurePolicy.Always;
-                    options.CorrelationCookie.SecurePolicy = CookieSecurePolicy.Always;
-                    options.CorrelationCookie.SameSite = SameSiteMode.Strict;
-                }
-
-                options.TokenValidationParameters = new TokenValidationParameters
-                {
-                    NameClaimType = "preferred_username",
-                    RoleClaimType = "roles"
-                };
-            });
-        }
-
-        builder.Services.AddIdentityCore<AspNetUser>(options => options.SignIn.RequireConfirmedAccount = false)
+            options.SignIn.RequireConfirmedAccount = false;
+            options.Password.RequireDigit = PasswordPolicyAttribute.DefaultRequireDigit;
+            options.Password.RequireLowercase = PasswordPolicyAttribute.DefaultRequireLowercase;
+            options.Password.RequireNonAlphanumeric = PasswordPolicyAttribute.DefaultRequireNonAlphanumeric;
+            options.Password.RequireUppercase = PasswordPolicyAttribute.DefaultRequireUppercase;
+            options.Password.RequiredLength = PasswordPolicyAttribute.DefaultRequiredLength;
+            options.Password.RequiredUniqueChars = PasswordPolicyAttribute.DefaultRequiredUniqueChars;
+        })
             .AddRoles<IdentityRole>()
             .AddEntityFrameworkStores<ApplicationDbContext>()
             .AddSignInManager<ApplicationSignInManager<AspNetUser>>()

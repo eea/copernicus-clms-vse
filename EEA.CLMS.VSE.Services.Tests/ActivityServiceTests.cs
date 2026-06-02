@@ -25,9 +25,27 @@ public class ActivityServiceTests
         _fixture = new Fixture().Customize(new AutoNSubstituteCustomization());
         _fixture.Customize(new NoCircularReferencesCustomization());
         _activityRepository = _fixture.Freeze<IActivityRepository>();
-        _activityMessageServiceResolver = _fixture.Create<IActivityMessageServiceResolver>();
+        _activityMessageServiceResolver = _fixture.Freeze<IActivityMessageServiceResolver>();
         _fileService = _fixture.Freeze<IFileService>();
+        SetupActivityMessageService("Test activity message");
         _activityService = _fixture.Create<ActivityService>();
+    }
+
+    private void SetupActivityMessageService(string activityMessage)
+    {
+        var activityMessageService = Substitute.For<IActivityMessageService>();
+
+        _activityMessageServiceResolver
+            .GetActivityMessageServiceProvider(Arg.Any<ActivityType>())
+            .Returns(activityMessageService);
+
+        activityMessageService
+            .GetActivityMessageForSpecificPage(Arg.Any<Activity>())
+            .Returns(activityMessage);
+
+        activityMessageService
+            .GetActivityMessageForHomepage(Arg.Any<Activity>())
+            .Returns(activityMessage);
     }
 
     public class GetDisplayActivities : ActivityServiceTests
@@ -94,7 +112,6 @@ public class ActivityServiceTests
 
     public class CreateNewActivity : ActivityServiceTests
     {
-        //TODO these tests can be far more robust following the population of DisplayActivityText
         [Fact]
         [Description("Ensures that a new activity is created and associated with a dataset")]
         public async Task CreateActivityForValidationDatasetReturnsNewDisplayActivity()
@@ -105,7 +122,9 @@ public class ActivityServiceTests
                 ActivityId = 1,
                 ActivityType = ActivityType.CommentAdded,
                 ValidationDatasetId = 1,
-                ValidationDatasetVersionId = 2
+                ValidationDatasetVersionId = 2,
+                Comment = "Test comment",
+                CreatedAt = DateTime.UtcNow
             };
             _activityRepository.Create(Arg.Any<Activity>()).Returns(createdActivity);
 
@@ -115,6 +134,8 @@ public class ActivityServiceTests
             // Assert
             Assert.NotNull(result);
             Assert.Equal(1, result.Id);
+            Assert.Equal("Test activity message", result.DisplayActivityText);
+            Assert.False(string.IsNullOrWhiteSpace(result.DisplayCreatedAt));
         }
 
         [Fact]
@@ -127,7 +148,9 @@ public class ActivityServiceTests
                 ActivityId = 1,
                 ActivityType = ActivityType.CommentAdded,
                 ProductLayerId = 1,
-                ProductLayerValidationStepConfigurationId = 1
+                ProductLayerValidationStepConfigurationId = 1,
+                Comment = "Test comment",
+                CreatedAt = DateTime.UtcNow
             };
             _activityRepository.Create(Arg.Any<Activity>()).Returns(createdActivity);
 
@@ -137,6 +160,8 @@ public class ActivityServiceTests
             // Assert
             Assert.NotNull(result);
             Assert.Equal(1, result.Id);
+            Assert.Equal("Test activity message", result.DisplayActivityText);
+            Assert.False(string.IsNullOrWhiteSpace(result.DisplayCreatedAt));
         }
 
         [Fact]
@@ -148,7 +173,9 @@ public class ActivityServiceTests
             {
                 ActivityId = 1,
                 ActivityType = ActivityType.CommentAdded,
-                ValidationJobId = 1
+                ValidationJobId = 1,
+                Comment = "Test comment",
+                CreatedAt = DateTime.UtcNow
             };
             _activityRepository.Create(Arg.Any<Activity>()).Returns(createdActivity);
 
@@ -158,6 +185,8 @@ public class ActivityServiceTests
             // Assert
             Assert.NotNull(result);
             Assert.Equal(1, result.Id);
+            Assert.Equal("Test activity message", result.DisplayActivityText);
+            Assert.False(string.IsNullOrWhiteSpace(result.DisplayCreatedAt));
         }
 
         [Fact]
@@ -170,7 +199,9 @@ public class ActivityServiceTests
                 ActivityType = ActivityType.CommentAdded,
                 ValidationDatasetId = 1,
                 ValidationDatasetVersionId = 2,
-                VseFileId = 123
+                VseFileId = 123,
+                Comment = "Test comment",
+                CreatedAt = DateTime.UtcNow
             };
             _activityRepository.Create(Arg.Any<Activity>()).Returns(createdActivity);
 
@@ -180,6 +211,8 @@ public class ActivityServiceTests
             // Assert
             Assert.NotNull(result);
             Assert.Equal(1, result.Id);
+            Assert.Equal("Test activity message", result.DisplayActivityText);
+            Assert.False(string.IsNullOrWhiteSpace(result.DisplayCreatedAt));
         }
 
         [Fact]
@@ -191,7 +224,9 @@ public class ActivityServiceTests
                 ActivityId = 1,
                 ActivityType = ActivityType.CommentAdded,
                 ValidationJobId = 1,
-                VseFileId = 123
+                VseFileId = 123,
+                Comment = "Test comment",
+                CreatedAt = DateTime.UtcNow
             };
             _activityRepository.Create(Arg.Any<Activity>()).Returns(createdActivity);
 
@@ -201,6 +236,8 @@ public class ActivityServiceTests
             // Assert
             Assert.NotNull(result);
             Assert.Equal(1, result.Id);
+            Assert.Equal("Test activity message", result.DisplayActivityText);
+            Assert.False(string.IsNullOrWhiteSpace(result.DisplayCreatedAt));
         }
 
         [Fact]
@@ -211,7 +248,9 @@ public class ActivityServiceTests
             {
                 ActivityId = 1,
                 ActivityType = ActivityType.CommentAdded,
-                ValidationStepId = 1
+                ValidationStepId = 1,
+                Comment = "Test comment",
+                CreatedAt = DateTime.UtcNow
             };
             _activityRepository.Create(Arg.Any<Activity>()).Returns(createdActivity);
 
@@ -221,6 +260,8 @@ public class ActivityServiceTests
             // Assert
             Assert.NotNull(result);
             Assert.Equal(1, result.Id);
+            Assert.Equal("Test activity message", result.DisplayActivityText);
+            Assert.False(string.IsNullOrWhiteSpace(result.DisplayCreatedAt));
         }
 
 
