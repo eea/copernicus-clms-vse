@@ -201,6 +201,30 @@ public class ProductLayerServiceTests
         }
     }
 
+    public class GetProductLayerType : ProductLayerServiceTests
+    {
+        [Fact]
+        [Description("Ensures that we correctly call the DAL method and return the product layer type")]
+        public async void EnsureWeRetrieveProductLayerType()
+        {
+            // arrange
+            var productLayerService = GetProductLayerService();
+
+            var productLayer = _fixture.Create<ProductLayer>();
+
+            _fixture
+                .Freeze<IProductLayerRepository>()
+                .GetById(1, true)
+                .Returns(productLayer);
+
+            // act
+            var productLayerType = await productLayerService.GetProductLayerType(1);
+
+            // assert
+            Assert.Equal(productLayer.ProductLayerType, productLayerType);
+        }
+    }
+
     public class GetAvailableInternalDatasets : ProductLayerServiceTests
     {
         [Fact]

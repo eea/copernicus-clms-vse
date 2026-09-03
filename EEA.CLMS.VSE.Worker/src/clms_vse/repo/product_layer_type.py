@@ -6,3 +6,4 @@ class ProductLayerType(Enum):
     CategoricalVector = 'categorical_vector'
     ContinuousRaster = 'continuous_raster'
     ContinuousVector = 'continuous_vector'
+    GRAMD = 'gramd'

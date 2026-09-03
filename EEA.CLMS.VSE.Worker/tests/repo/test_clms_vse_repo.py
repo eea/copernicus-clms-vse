@@ -254,3 +254,28 @@ class TestGetJobAggregatedCategories:
         result = clms_vse_repo.get_job_aggregated_categories(123)
 
         assert result == categories
+
+
+class TestGetJobValidationMapFieldName:
+    def test_returns_map_column_if_found(self, monkeypatch):
+        def mock_execute_select(*args):
+            return pd.DataFrame([{"map_column": "code_2018"}])
+
+        monkeypatch.setattr(ClmsVseRepo, "execute_select", mock_execute_select)
+
+        clms_vse_repo = ClmsVseRepo()
+
+        result = clms_vse_repo.get_job_validation_map_field_name(123)
+
+        assert result == "code_2018"
+
+    def test_raises_index_error_if_no_result_found(self, monkeypatch):
+        def mock_execute_select(*args):
+            return pd.DataFrame(columns=["map_column"])
+
+        monkeypatch.setattr(ClmsVseRepo, "execute_select", mock_execute_select)
+
+        clms_vse_repo = ClmsVseRepo()
+
+        with pytest.raises(IndexError):
+            clms_vse_repo.get_job_validation_map_field_name(123)

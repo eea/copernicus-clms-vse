@@ -415,6 +415,7 @@ public class ValidationJobRepositoryTests
             // arrange
 
             // delete existing data
+            bool success = await _validationJobRepository.DeleteAllValidationJobs();
             var existingRecords = await _validationJobRepository.GetPageOfValidationJobs(0, int.MaxValue);
 
             // create 950 items, to ensure 10 pages, with the last being 50 items

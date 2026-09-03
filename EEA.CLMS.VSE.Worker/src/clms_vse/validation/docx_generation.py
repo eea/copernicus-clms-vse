@@ -46,7 +46,7 @@ def create_figure_document(report_tables: dict, scenario: ValidationScenario, va
     data_docx = convert_dataframe_to_docx(concat_df, table_title, docx_path, tmp_dir, report_style_template)
 
     # Re-import the docx file and apply styling
-    if confusion_matrix_type == ConfusionMatrixType.Accuracy:
+    if confusion_matrix_type == ConfusionMatrixType.Accuracy or confusion_matrix_type == ConfusionMatrixType.GRAMDAgreement:
         data_docx = style_docx_accuracy(data_docx, table_subheadings, scenario)
     else:
         data_docx = style_docx_confusion_matrix(data_docx, table_subheadings, scenario, confusion_matrix_type)

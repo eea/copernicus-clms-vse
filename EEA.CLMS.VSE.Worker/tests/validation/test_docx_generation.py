@@ -62,6 +62,31 @@ def weighted_confusion_matrix_df():
 
 
 @pytest.fixture
+def gramd_confusion_matrix_df():
+    gramd_confusion_matrix_df = pd.DataFrame({
+        0: [3, 0, 0, 0, 0, 3],
+        1: [2, 3, 2, 5, 3, 15],
+        2: [0, 0, 2, 5, 3, 10],
+        3: [0, 0, 0, 2, 3, 5],
+        4: [0, 0, 0, 0, 2, 2],
+        '253: no grassland': [2, 0, 0, 0, 0, 2],
+        'Total': [7, 3, 4, 12, 11, 37]
+    }, index=pd.Series([0, 1, 2, 3, 4, 'Total'], name='Mowing events'))
+    gramd_confusion_matrix_df = gramd_confusion_matrix_df.astype('Int64')
+    return gramd_confusion_matrix_df
+
+
+@pytest.fixture
+def gramd_agreement_table_df():
+    gramd_agreement_table_df = pd.DataFrame({
+        'Total mowing dates': [4, 12, 9, 12, 37],
+        'Mowing dates confirmed': [3, 10, 8, 11, 32],
+        'Agreement [%]': [0.75, 0.83333, 0.88889, 0.91667, 0.86486]
+    }, index=pd.Series([1, 2, 3, 4, 'Total'], name='Mowing events'))
+    return gramd_agreement_table_df
+
+
+@pytest.fixture
 def table_document():
     table_document = create_document()
     table_document.add_heading('Sample document', level=1)

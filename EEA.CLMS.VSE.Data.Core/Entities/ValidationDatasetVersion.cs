@@ -19,6 +19,11 @@ public class ValidationDatasetVersion
     public string Version { get; set; }
 
     /// <summary>
+    /// For vector products, specifies which column to extract from
+    /// </summary>
+    public string? MapColumn { get; set; }
+
+    /// <summary>
     /// Specifies which column to use from the validation dataset for the analysis (e.g. confusion matrix or scatter plots)
     /// </summary>
     public string ValueColumn { get; set; }

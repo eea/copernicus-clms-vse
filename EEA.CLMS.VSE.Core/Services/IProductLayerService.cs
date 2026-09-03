@@ -39,6 +39,13 @@ public interface IProductLayerService
     Task<ProductLayerDisplay> GetProductLayerById(int id);
 
     /// <summary>
+    /// Gets the product layer type for the specified product layer ID.
+    /// </summary>
+    /// <param name="productLayerId">The product layer ID.</param>
+    /// <returns>The product layer type.</returns>
+    Task<ProductLayerType> GetProductLayerType(int productLayerId);
+
+    /// <summary>
     /// Retrieve the paths of all available product layer datasets stored internally.
     /// </summary>
     Task<string[]> GetAvailableInternalDatasets();

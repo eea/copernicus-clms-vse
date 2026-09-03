@@ -43,7 +43,7 @@ class TestMain:
     @staticmethod
     def mock_check_database_connection(*args):
         return True
-    
+
     def test_extracts_point_value_from_vectors_in_zip_and_writes_extracted_validation_files_to_s3(self,
                                                                                                 validation_filepath,
                                                                                                 monkeypatch,
@@ -65,9 +65,13 @@ class TestMain:
                 FileType.PlausibilityValidation: validation_filepath
             }
 
+        def mock_get_job_validation_map_field_name(*args):
+            return "code_2018"
+
         monkeypatch.setattr(ClmsVseRepo, 'check_database_connection', self.mock_check_database_connection)
         monkeypatch.setattr(ClmsVseRepo, 'get_job_product_layer_dataset_access_details', mock_get_job_product_layer_dataset_access_details)
         monkeypatch.setattr(ClmsVseRepo, 'get_job_validation_files', mock_get_job_validation_files)
+        monkeypatch.setattr(ClmsVseRepo, 'get_job_validation_map_field_name', mock_get_job_validation_map_field_name)
         monkeypatch.setattr(ClmsVseRepo, 'insert_job_file', self.mock_check_database_connection)
 
         def mock_get_product_layer_vectors_in_zip(*args):
@@ -103,9 +107,13 @@ class TestMain:
                 FileType.PlausibilityValidation: validation_filepath
             }
 
+        def mock_get_job_validation_map_field_name(*args):
+            return "code_2018"
+
         monkeypatch.setattr(ClmsVseRepo, 'check_database_connection', self.mock_check_database_connection)
         monkeypatch.setattr(ClmsVseRepo, 'get_job_product_layer_dataset_access_details', mock_get_job_product_layer_dataset_access_details)
         monkeypatch.setattr(ClmsVseRepo, 'get_job_validation_files', mock_get_job_validation_files)
+        monkeypatch.setattr(ClmsVseRepo, 'get_job_validation_map_field_name', mock_get_job_validation_map_field_name)
         monkeypatch.setattr(ClmsVseRepo, 'insert_job_file', self.mock_check_database_connection)
 
         def mock_get_product_layer_container(*args):
@@ -148,6 +156,11 @@ class TestMain:
         def mock_get_product_layer_container(*args):
             return tmp_path
 
+        def mock_get_job_validation_map_field_name(*args):
+            return "code_2018"
+
+        monkeypatch.setattr(ClmsVseRepo,'get_job_validation_map_field_name',mock_get_job_validation_map_field_name)
+
         # NOTE: aws mock doesn't work with GDAL, so returning local container
         monkeypatch.setattr(utils, 'get_product_layer_container', mock_get_product_layer_container)
 
@@ -188,9 +201,13 @@ class TestMain:
         def mock_get_product_layer_container(*args):
             return CloudPath(f's3://external_bucket/')
 
+        def mock_get_job_validation_map_field_name(*args):
+            return "code_2018"
+
         monkeypatch.setattr(ClmsVseRepo, 'check_database_connection', self.mock_check_database_connection)
         monkeypatch.setattr(ClmsVseRepo, 'get_job_product_layer_dataset_access_details', mock_get_job_product_layer_dataset_access_details)
         monkeypatch.setattr(ClmsVseRepo, 'get_job_validation_files', mock_get_job_validation_files)
+        monkeypatch.setattr(ClmsVseRepo,'get_job_validation_map_field_name', mock_get_job_validation_map_field_name)
         monkeypatch.setattr(ClmsVseRepo, 'insert_job_file', self.mock_check_database_connection)
         monkeypatch.setattr(clms_vse.validation.utils, 'get_product_layer_container', mock_get_product_layer_container)
 
@@ -212,6 +229,31 @@ class TestMain:
             assert len(list(CloudPath('s3://internal_bucket/').glob('*'))) == 0
             assert main(1, 2)
             assert len(list(CloudPath('s3://internal_bucket/').glob('*'))) == 2  # 2 uploaded files
+
+    def test_clms_vse_exception_if_map_column_not_configured(self, monkeypatch):
+
+        def mock_get_job_validation_map_field_name(*args):
+            return None
+
+        monkeypatch.setattr(
+            ClmsVseRepo,
+            'check_database_connection',
+            self.mock_check_database_connection
+        )
+
+        monkeypatch.setattr(
+            ClmsVseRepo,
+            'get_job_validation_map_field_name',
+            mock_get_job_validation_map_field_name
+        )
+
+        with pytest.raises(ClmsVseException) as e:
+            main(1, 2)
+
+        assert str(e.value) == ("Cannot run vector extraction for job ID 1. "
+                                "The validation dataset does not have a map column configured. "
+                                "This must be set in the Validation Datasets page."
+                                )
 
 
 class TestGetProductLayerVectorsInZip:

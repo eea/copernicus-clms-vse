@@ -119,6 +119,16 @@ public class ProductLayerService : IProductLayerService
         return GetProductLayerDisplayForProductLayer(productLayer, true, false, true);
     }
 
+    /// <summary>
+    /// Gets the product layer type for the specified product layer.
+    /// </summary>
+    public async Task<ProductLayerType> GetProductLayerType(int productLayerId)
+    {
+        var productLayer = await _productLayerRepository.GetById(productLayerId, true);
+
+        return productLayer.ProductLayerType;
+    }
+
     public Task<string[]> GetAvailableInternalDatasets()
     {
         return _internalS3FileManager.GetChildContainersAsync(_internalS3FileConfigurationService.BucketName, null);

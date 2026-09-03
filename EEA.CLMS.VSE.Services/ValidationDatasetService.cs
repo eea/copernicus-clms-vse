@@ -158,6 +158,7 @@ public class ValidationDatasetService : IValidationDatasetService
         validationDatasetVersion.CreatedAt = DateTime.UtcNow;
         validationDatasetVersion.PlausibilityValidationFileId = validationDatasetEditModel.PlausibilityValidationVseFileId;
         validationDatasetVersion.BlindValidationFileId = validationDatasetEditModel.BlindValidationVseFileId;
+        validationDatasetVersion.MapColumn = validationDatasetEditModel.MapColumn;
         validationDatasetVersion.ValueColumn = validationDatasetEditModel.ValueColumn;
 
         int versionNumber = dataset.ValidationDatasetVersions.Count(x => x.CreatedAt.Date == validationDatasetVersion.CreatedAt.Date) + 1;
@@ -210,9 +211,13 @@ public class ValidationDatasetService : IValidationDatasetService
         }
         var latestVersion = dataset.ValidationDatasetVersions.OrderByDescending(x => x.CreatedAt).FirstOrDefault();
         var validationDatasetEditInfo = new ValidationDatasetEditInfo();
+
         validationDatasetEditInfo.ProductLayerName = dataset.ProductLayer.FormattedProductLayerName;
+        validationDatasetEditInfo.ProductLayerType = dataset.ProductLayer.ProductLayerType;
         validationDatasetEditInfo.ValueName = latestVersion.ValueColumn;
+        validationDatasetEditInfo.MapColumn = latestVersion.MapColumn;
         validationDatasetEditInfo.BlindValidationFile = _fileService.GetFileDisplayForFile(latestVersion.BlindValidationFile);
+
         if (latestVersion.PlausibilityValidationFile != null)
         {
             validationDatasetEditInfo.PlausibilityDataset = _fileService.GetFileDisplayForFile(latestVersion.PlausibilityValidationFile);

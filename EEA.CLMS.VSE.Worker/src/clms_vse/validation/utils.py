@@ -12,7 +12,6 @@ from clms_vse.validation.clms_vse_exception import ClmsVseException
 INTERNAL_DATA_S3_BUCKET = os.environ['INTERNAL_DATA_S3_BUCKET']
 INTERNAL_PRODUCT_LAYER_S3_BUCKET = os.environ['INTERNAL_PRODUCT_LAYER_S3_BUCKET']
 MAP_COLUMN = 'Map'
-VECTOR_FIELD_TO_EXTRACT = 'code_{year}'
 UID_FIELD = 'POINT_ID'
 
 # Primary colours - for use in CLMS

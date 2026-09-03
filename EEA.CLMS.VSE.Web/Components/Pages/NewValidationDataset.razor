@@ -58,6 +58,25 @@
                     </div>
                 </div>
 
+                @if (_showMapColumn)
+                {
+                    <div class="row mb-3">
+                        <div class="col-md-3">
+                            <label for="mapColumn" class="form-label">
+                                Map Column<span class="text-danger">*</span>
+                            </label>
+                        </div>
+                        <div class="col-md-9">
+                            <input id="mapColumn"
+                                   @bind="NewValidationDatasetInput.MapColumn"
+                                   @oninput="HandleMapColumnChanged"
+                                   type="text"
+                                   class="form-control"
+                                   placeholder="Enter the map column name from the product layer (e.g. code_2026)." />
+                        </div>
+                    </div>
+                }
+
                 <div class="row mb-3">
                     <div class="col-md-3">
                         <label for="blindValidationFile" class="form-label">Blind Validation File<span class="text-danger">*</span></label>
@@ -146,6 +165,9 @@
 
     private bool _enableSubmitButton;
 
+    // Only vector products require a map column
+    private bool _showMapColumn;
+
     private readonly string[] allowedFileTypes = { "gpkg" };
     private readonly int maxFileSizeInMb = 100;
 
@@ -161,10 +183,28 @@
         _productLayers = await ProductLayerService.GetProductLayerNameAndIdsNotAttachedToDataset();
     }
 
-    private void OnProductLayerSelected(ChangeEventArgs e)
+    private async Task OnProductLayerSelected(ChangeEventArgs e)
     {
         NewValidationDatasetInput.ProductLayerId = Convert.ToInt32(e.Value);
+
+        // Used when the default option 'Select a product layer' is set
+        if (NewValidationDatasetInput.ProductLayerId == 0)
+        {
+            _showMapColumn = false;
+            NewValidationDatasetInput.MapColumn = null;
+        }
+        else
+        {
+            _showMapColumn = await IsCategoricalVectorProductLayer(NewValidationDatasetInput.ProductLayerId);
+
+            if (!_showMapColumn)
+            {
+                NewValidationDatasetInput.MapColumn = null;
+            }
+        }
+
         UpdateSubmitButtonState();
+        StateHasChanged();
     }
 
     private void HandleBlindValidationFileSelected(UploadedFile uploadedFile)
@@ -200,11 +240,27 @@
 
     private void UpdateSubmitButtonState()
     {
-        _enableSubmitButton = NewValidationDatasetInput.ProductLayerId != 0
-                              && _selectedBlindValidationFileId != 0
-                              && !string.IsNullOrWhiteSpace(NewValidationDatasetInput.ValueColumn)
-                              && !string.IsNullOrWhiteSpace(NewValidationDatasetInput.Comment)
-                              && (_fileUploading == false);
+        bool mapColumnValid =
+            !_showMapColumn ||
+            !string.IsNullOrWhiteSpace(NewValidationDatasetInput.MapColumn);
+
+        _enableSubmitButton =
+            NewValidationDatasetInput.ProductLayerId != 0
+            && _selectedBlindValidationFileId != 0
+            && !string.IsNullOrWhiteSpace(NewValidationDatasetInput.ValueColumn)
+            && mapColumnValid
+            && !string.IsNullOrWhiteSpace(NewValidationDatasetInput.Comment)
+            && !_fileUploading;
+    }
+
+    private void HandleMapColumnChanged(ChangeEventArgs e)
+    {
+        if (_debounceTimer != null)
+        {
+            _debounceTimer.Dispose();
+        }
+
+        _debounceTimer = new Timer(DebounceTimerMapColumnCallback, e.Value.ToString(), _debounceMilliseconds, Timeout.Infinite);
     }
 
     private void HandleValueColumnChanged(ChangeEventArgs e)
@@ -218,7 +274,20 @@
     }
 
     /// <summary>
-    /// Callback method for the debounce timer.
+    /// Callback method for the Map debounce timer.
+    /// </summary>
+    private void DebounceTimerMapColumnCallback(object state)
+    {
+        InvokeAsync(() =>
+        {
+            NewValidationDatasetInput.MapColumn = state.ToString();
+            UpdateSubmitButtonState();
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>
+    /// Callback method for the Value debounce timer.
     /// </summary>
     private void DebounceTimerValueColumnCallback(object state)
     {
@@ -268,6 +337,7 @@
             var validationDataset = new ValidationDatasetInputModel
                 {
                     ProductLayerId = inputModel.ProductLayerId,
+                    MapColumn= inputModel.MapColumn,
                     ValueColumn = inputModel.ValueColumn,
                     BlindValidationVseFileId = _selectedBlindValidationFileId,
                     PlausibilityValidationVseFileId = _selectedPlausibilityValidationFileId,
@@ -304,6 +374,7 @@
     private void ResetNewValidationDatasetForm()
     {
         NewValidationDatasetInput = new ValidationDatasetInputModel();
+        _showMapColumn = false;
         UpdateSubmitButtonState();
         StateHasChanged();
     }
@@ -316,4 +387,13 @@
         NavigationManager.NavigateTo("/validationdata");
     }
 
+    /// <summary>
+    /// Determines whether the selected product layer is a categorical vector layer.
+    /// </summary>
+    private async Task<bool> IsCategoricalVectorProductLayer(int productLayerId)
+    {
+        var productLayer = await ProductLayerService.GetProductLayerById(productLayerId);
+
+        return productLayer.ProductLayerType == ProductLayerType.CategoricalVector;
+    }
 }

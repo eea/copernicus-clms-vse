@@ -19,6 +19,8 @@ VALIDATION_FILE_MAPPING = {
 }
 
 VALIDATION_TYPE_MAPPING = {
+    FileType.BlindValidation: 'Blind',
     FileType.ExtractedBlindValidation: 'Blind',
+    FileType.PlausibilityValidation: 'Plausibility',
     FileType.ExtractedPlausibilityValidation: 'Plausibility'
 }

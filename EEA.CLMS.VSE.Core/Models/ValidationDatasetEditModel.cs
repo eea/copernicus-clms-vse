@@ -9,6 +9,10 @@ namespace EEA.CLMS.VSE.Core.Models;
 [ExcludeFromCodeCoverage]
 public class ValidationDatasetEditModel
 {
+    /// <summary>
+    /// A MapColumn value is only used for validation datasets associated with a vector product layer
+    /// <summary>
+    public string? MapColumn { get; set; }
     public string ValueColumn {get; set; }
     public int BlindValidationVseFileId { get; set; }
 

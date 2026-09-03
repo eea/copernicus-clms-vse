@@ -76,6 +76,11 @@ def internal_product_layer_bucket_name():
 
 
 @pytest.fixture
+def validation_filepath_gramd(data_folder):
+    return data_folder / 'validation_gramd.gpkg'
+
+
+@pytest.fixture
 def extracted_validation_filepath_categorical(data_folder):
     return data_folder / 'extracted_validation_categorical.gpkg'
 

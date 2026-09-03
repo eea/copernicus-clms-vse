@@ -56,6 +56,8 @@ public enum ProductLayerType
     CategoricalRaster,
     [Description("Categorical Vector")]
     CategoricalVector,
+    [Description("GRAMD")]
+    GRAMD,
 }
 
 public enum Status

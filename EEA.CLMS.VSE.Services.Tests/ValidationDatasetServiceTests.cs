@@ -223,13 +223,19 @@ public class ValidationDatasetServiceTests
             // Arrange
             int validationDatasetId = 1;
             var validationDataset = await _validationDatasetRepository.GetById(validationDatasetId, true);
+            var latestVersion = validationDataset.ValidationDatasetVersions
+                .OrderByDescending(x => x.CreatedAt)
+                .First();
 
             // Act
             var result = await _validationDatasetService.GetValidationDatasetEditInfo(validationDatasetId);
 
             // Assert
             Assert.NotNull(result);
-            Assert.Equal(result.ProductLayerName, validationDataset.ProductLayer.FormattedProductLayerName);
+            Assert.Equal(validationDataset.ProductLayer.FormattedProductLayerName, result.ProductLayerName);
+            Assert.Equal(validationDataset.ProductLayer.ProductLayerType, result.ProductLayerType);
+            Assert.Equal(latestVersion.ValueColumn, result.ValueName);
+            Assert.Equal(latestVersion.MapColumn, result.MapColumn);
         }
     }
 

@@ -582,6 +582,27 @@ class ClmsVseRepo(DbRepo):
 
         return results.iloc[0, 0]
 
+    def get_job_validation_map_field_name(self, job_id):
+        """
+        Get the validation dataset map field name for the specified job ID.
+        """
+        query = """
+            SELECT
+                v.map_column
+
+            FROM validation_job AS j
+
+            LEFT JOIN validation_dataset_version AS v
+                USING (validation_dataset_version_id)
+
+            WHERE j.validation_job_id = %s
+        """
+        values = (job_id,)
+
+        results = self.execute_select(query, values)
+
+        return results.iloc[0, 0]
+
     def get_job_aggregated_categories(self, job_id: int) -> list[dict]:
         """
         Get aggregated categories for the specified job.

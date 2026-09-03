@@ -30,6 +30,16 @@ def main(job_id: int, step_id: int) -> tuple[bool, None | str]:
     clms_vse_repo = ClmsVseRepo()
     clms_vse_repo.check_database_connection()
 
+    # NOTE: Urban Atlas field to extract is code_<year>
+    value_field = clms_vse_repo.get_job_validation_map_field_name(job_id)
+
+    if not value_field:
+        raise ClmsVseException(
+            f"Cannot run vector extraction for job ID {job_id}. "
+            f"The validation dataset does not have a map column configured. "
+            f"This must be set in the Validation Datasets page."
+        )
+
     # Get product layer dataset details
     logger.info("Retrieving product layer dataset details from database")
     product_layer_dataset_access = clms_vse_repo.get_job_product_layer_dataset_access_details(job_id)
@@ -57,10 +67,6 @@ def main(job_id: int, step_id: int) -> tuple[bool, None | str]:
         # Get validation files
         logger.info("Retrieving validation filepaths from database")
         validation_filepaths = clms_vse_repo.get_job_validation_files(job_id)
-
-        # NOTE: Urban Atlas field to extract is code_<year>
-        # TODO: Will need a user input or a product mapping if inconsistent between products
-        value_field = utils.VECTOR_FIELD_TO_EXTRACT.format(year=product_layer_dataset_access.years)
 
         for file_type, validation_file in validation_filepaths.items():
             logger.info("Extracting values from vector layer(s) for validation file: %s", validation_file)
