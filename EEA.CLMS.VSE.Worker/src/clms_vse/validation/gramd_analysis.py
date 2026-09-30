@@ -69,17 +69,16 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
     excluded_values = PRODUCT_LAYER_EXCLUDED_VALUES[product_layer]
 
     # Set map and value columns based on the product year
-    map_column = f"GRAME{product_year}_Map"
-    val_column_conf_matrix = f"GRAMD{str(product_year)[-2:]}_Val_Count"
-    val_column_agreement = f"GRAME{str(product_year)[-2:]}_Val"
+    map_column = f'GRAME{product_year}_Map'
+    val_column_conf_matrix = f'GRAMD{str(product_year)[-2:]}_Val_Count'
 
     # Set mowing instance value columns based on the product year
     num_mowing_instances = 4
-    mowing_instance_columns = [f"GRAMD{str(product_year)[-2:]}_{i}_Val" for i in range(1, num_mowing_instances + 1)]
+    mowing_instance_columns = [f'GRAMD{str(product_year)[-2:]}_{i}_Val' for i in range(1, num_mowing_instances + 1)]
 
     # Check files exist
     logger.info("Checking input files are valid")
-    expected_columns = [map_column, val_column_conf_matrix, val_column_agreement] + mowing_instance_columns
+    expected_columns = [map_column, val_column_conf_matrix] + mowing_instance_columns
     if scenario_parameters.group_column is not None:
         expected_columns.append(scenario_parameters.group_column)
     utils.check_validation_files_are_valid(validation_filepaths.values(), expected_columns)
@@ -94,22 +93,22 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
 
             # Remove any rows with excluded values either in Map or Val columns, they should not appear in analysis
             validation_gdf = validation_gdf.loc[(
-                ~validation_gdf[[val_column_conf_matrix, val_column_agreement, map_column]].isin(excluded_values)
+                ~validation_gdf[[val_column_conf_matrix, map_column]].isin(excluded_values)
             ).all(axis=1)]
 
             # Remove rows with NaNs
             validation_gdf = validation_gdf.loc[
-                (~validation_gdf[[val_column_conf_matrix, val_column_agreement, map_column]].isna()).all(axis=1)
+                (~validation_gdf[[val_column_conf_matrix, map_column]].isna()).all(axis=1)
             ]
             validation_type = VALIDATION_TYPE_MAPPING[file_type]
 
             if analysis_type == ConfusionMatrixType.GRAMDCount:
                 val_column = val_column_conf_matrix
             elif analysis_type == ConfusionMatrixType.GRAMDAgreement:
-                val_column = val_column_agreement
+                # NOTE: The val columns are defined within the agreement function
+                val_column = None
             else:
                 raise ValueError(f"Unexpected GRAMD analysis type: {confusion_matrix_type}")
-
 
             if scenario_parameters.group_column is not None:
                 report_tables[validation_type] = {}
@@ -179,7 +178,7 @@ def main(job_id: int, step_id: int, scenario: str, confusion_matrix_type: str) -
 
 def process_gramd(clms_vse_repo: ClmsVseRepo, job_id: int, step_id: int, validation_type: str,
                   scenario: ValidationScenario, confusion_matrix_type: ConfusionMatrixType,
-                  map_column: str, val_column: str, num_mowing_instances: int,
+                  map_column: str, val_column: str | None, num_mowing_instances: int,
                   mowing_instance_columns: list[str], validation_gdf: geopandas.GeoDataFrame, group_name: str | None,
                   product_layer_name: str, files_created_num: Counter) -> pd.DataFrame:
     """
@@ -198,7 +197,7 @@ def process_gramd(clms_vse_repo: ClmsVseRepo, job_id: int, step_id: int, validat
 
     # Create GRAMD agreement dataframe
     elif confusion_matrix_type == ConfusionMatrixType.GRAMDAgreement:
-        gramd_agreement_df = create_gramd_agreement_table(validation_gdf, val_column, num_mowing_instances,
+        gramd_agreement_df = create_gramd_agreement_table(validation_gdf, map_column, num_mowing_instances,
                                                           mowing_instance_columns)
         create_output_files(gramd_agreement_df.copy(), confusion_matrix_type, display_name_base, validation_type,
                             product_layer_name, group_name, clms_vse_repo, files_created_num, step_id)
@@ -229,7 +228,7 @@ def create_gramd_confusion_matrix(validation_gdf: pd.DataFrame, map_column: str,
     gramd_confusion_matrix_df = gramd_confusion_matrix_df.reset_index()
 
     # Format column names + types
-    no_grassland_col = f"{no_grassland_val}: no grassland"
+    no_grassland_col = f'{no_grassland_val}: no grassland'
     gramd_confusion_matrix_df = gramd_confusion_matrix_df.rename(
         columns={map_column: mowing_events_column, no_grassland_val: no_grassland_col}
     )
@@ -246,7 +245,7 @@ def create_gramd_confusion_matrix(validation_gdf: pd.DataFrame, map_column: str,
     return gramd_confusion_matrix_df
 
 
-def create_gramd_agreement_table(validation_gdf: pd.DataFrame, val_column: str, num_mowing_instances: int,
+def create_gramd_agreement_table(validation_gdf: pd.DataFrame, map_column: str, num_mowing_instances: int,
                                  mowing_instance_columns: list[str], mowing_events_col: str="Mowing events",
                                  total_mowing_dates_col: str="Total mowing dates",
                                  mowing_dates_confirmed_col: str="Mowing dates confirmed",
@@ -254,8 +253,12 @@ def create_gramd_agreement_table(validation_gdf: pd.DataFrame, val_column: str, 
     """
     Create GRAMD agreement table
     """
-    agreement_df = validation_gdf[validation_gdf[val_column].between(1, num_mowing_instances)]
-    agreement_df = agreement_df.rename(columns={val_column: mowing_events_col})
+    agreement_df = validation_gdf[validation_gdf[map_column].between(1, num_mowing_instances)]
+    agreement_df = agreement_df.rename(columns={map_column: mowing_events_col})
+
+    # Convert no grassland values to 0, count as not confirmed date
+    no_grassland_mask = ~(agreement_df[mowing_instance_columns].isin([0, 1]))
+    agreement_df[mowing_instance_columns] = agreement_df[mowing_instance_columns].mask(no_grassland_mask, 0)
 
     agreement_df[total_mowing_dates_col] = agreement_df[mowing_events_col]
     agreement_df[mowing_dates_confirmed_col] = agreement_df.apply(
@@ -266,8 +269,8 @@ def create_gramd_agreement_table(validation_gdf: pd.DataFrame, val_column: str, 
     # Sum mowing dates
     agreement_df = agreement_df.groupby(mowing_events_col).agg(
         **{
-            total_mowing_dates_col: (total_mowing_dates_col, "sum"),
-            mowing_dates_confirmed_col: (mowing_dates_confirmed_col, "sum"),
+            total_mowing_dates_col: (total_mowing_dates_col, 'sum'),
+            mowing_dates_confirmed_col: (mowing_dates_confirmed_col, 'sum'),
         }
     )
 

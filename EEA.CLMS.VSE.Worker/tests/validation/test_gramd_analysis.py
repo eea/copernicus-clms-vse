@@ -57,9 +57,9 @@ def gramd_confusion_matrix_df():
 @pytest.fixture
 def gramd_agreement_table_df():
     gramd_agreement_table_df = pd.DataFrame({
-        'Total mowing dates': [4, 6, 9, 4, 23],
-        'Mowing dates confirmed': [3, 6, 9, 4, 22],
-        'Agreement [%]': [0.75, 1, 1, 1, 0.95652]
+        'Total mowing dates': [3, 4, 15, 12, 34],
+        'Mowing dates confirmed': [3, 4, 13, 11, 31],
+        'Agreement [%]': [1, 1, 0.86666, 0.91666, 0.91176]
     }, index=pd.Series([1, 2, 3, 4, 'Total'], name='Mowing events'))
     return gramd_agreement_table_df
 
@@ -88,7 +88,7 @@ class TestMain:
         mocker.patch.object(ClmsVseRepo, 'check_database_connection', return_value=True)
         monkeypatch.setattr(ClmsVseRepo, 'get_job_validation_files', mock_get_job_validation_files)
         mocker.patch.object(ClmsVseRepo, 'get_job_validation_value_column', return_value='GRAME23_Val')
-        mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Forest Type (FTY)')
+        mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_name', return_value='Grassland Mowing Dates (GRAMD)')
         mocker.patch.object(ClmsVseRepo, 'get_job_product_layer_type', return_value=ProductLayerType.GRAMD)
         mocker.patch.object(ClmsVseRepo, 'get_job_product_estimator_method', return_value=estimator_method)
         mocker.patch.object(ClmsVseRepo, 'get_report_style_template', mock_get_report_style_template)
@@ -180,7 +180,7 @@ class TestProcessGramd:
         actual = process_gramd(
             clms_vse_repo=clms_vse_repo, job_id=1, step_id=1, validation_type='Blind',
             scenario=ValidationScenario.EEA38, confusion_matrix_type=ConfusionMatrixType.GRAMDAgreement,
-            map_column="GRAME2023_Map", val_column="GRAME23_Val", num_mowing_instances=4,
+            map_column="GRAME2023_Map", val_column=None, num_mowing_instances=4,
             mowing_instance_columns=mowing_instance_columns, validation_gdf=validation_gdf_gramd, group_name=None,
             product_layer_name='Test', files_created_num=Counter()
         )
@@ -200,6 +200,6 @@ class TestCreateGramdConfusionMatrix:
 class TestCreateGramdAgreementTable:
     def test_returns_correct_gramd_agreement_table_dataframe(self, validation_gdf_gramd, gramd_agreement_table_df):
         mowing_instance_columns = [f"GRAMD23_{i}_Val" for i in range(1, 5)]
-        actual_df = create_gramd_agreement_table(validation_gdf_gramd, val_column=f"GRAME23_Val",
+        actual_df = create_gramd_agreement_table(validation_gdf_gramd, map_column=f"GRAME2023_Map",
                                                  num_mowing_instances=4, mowing_instance_columns=mowing_instance_columns)
         assert_frame_equal(actual_df, gramd_agreement_table_df)
