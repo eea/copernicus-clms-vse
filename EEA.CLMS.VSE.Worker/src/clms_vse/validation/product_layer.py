@@ -32,6 +32,7 @@ class ProductLayer(Enum):
     ImperviousnessChange = 'Imperviousness Change (IMDC)'
     ImperviousnessChangeClassified = 'Imperviousness Change Classified (IMCC)'
     ImperviousnessDensity = 'Imperviousness Density (IMD)'
+    LandUseChangeAndForestry = 'Land Use, Land Use Change and Forestry (LULUCF)'
     N2kChange = 'N2K Change'
     N2kStatus = 'N2K Status'
     PbsrChange = 'PBSR Change'
@@ -64,6 +65,7 @@ PRODUCT_LAYER_EXCLUDED_VALUES = {
     ProductLayer.ImperviousBuiltUpChange: [255],
     ProductLayer.ImperviousnessDensity: [255],
     ProductLayer.ImperviousnessChangeClassified: [255],
+    ProductLayer.LandUseChangeAndForestry: [254, 255],
     ProductLayer.ProtectedAreas: [],
     ProductLayer.SmallWoodyFeatures: [],
     ProductLayer.TreeCoverDensity: [255],

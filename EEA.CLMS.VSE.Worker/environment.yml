@@ -3,13 +3,14 @@ channels:
   - conda-forge
   - nodefaults
 dependencies:
+  - brotli>=1.2.1  # Former versions have vulnerabilities
   - celery=5.3
   - cloudpathlib-s3
-  - fiona=1.10
+  - fiona
   - logzero
   - gdal
-  - geopandas=0.14
-  - numpy=2.0  # specified version because of issue with shapely, https://github.com/shapely/shapely/issues/2098
+  - geopandas
+  - numpy
   - pandas=2.3  # Pandas 3.x contains breaking changes
   - plottable
   - psycopg2

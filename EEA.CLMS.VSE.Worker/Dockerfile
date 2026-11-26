@@ -1,4 +1,4 @@
-FROM condaforge/miniforge3:24.3.0-0
+FROM condaforge/miniforge3:26.9.4-2
 
 WORKDIR /opt/worker
 
